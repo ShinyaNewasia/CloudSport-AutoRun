@@ -1,5 +1,8 @@
 # 云运动 · 本地运动工作台
 
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![Free](https://img.shields.io/badge/price-%E6%B0%B8%E4%B9%85%E5%85%8D%E8%B4%B9-brightgreen.svg)](#13-许可协议)
+
 本地运行的校园跑步轨迹工作台，带完整 Web 界面。账户、路线、执行、日志和成绩查询全部在 `127.0.0.1` 本地完成，界面不依赖外部 CDN。
 
 <p align="center">
@@ -380,3 +383,70 @@ WebUI 的「多账户任务」提供同样的调度，加上可视化队列（�
 | [docs/questions.md](docs/questions.md) | 常见问答 |
 
 协议层的早期实现参考了 [yunForNewVersion](https://github.com/Zirconium233/yunForNewVersion) 的公开工作，本项目的协议重构、轨迹引擎与本地工作台均为独立实现。
+
+---
+
+## 13. 许可协议
+
+本项目采用 **[GNU General Public License v3.0](LICENSE)**（GPL-3.0）发布。
+
+```
+Copyright (C) 2026 ShinyaNewasia
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+```
+
+完整条款见仓库根目录的 [LICENSE](LICENSE)。
+
+### 对你意味着什么
+
+| 你可以 | 你必须 |
+|---|---|
+| 自由使用、修改、分发 | 分发修改版时同样以 GPL-3.0 开源 |
+| 用于个人学习 | 保留原作者署名与协议声明 |
+| 基于它做自己的项目 | 说明你改了什么 |
+| 收取纯粹的分发成本（如网盘流量） | **不得闭源**、**不得附加额外限制** |
+
+### 严禁付费代跑
+
+**本项目永久免费。任何以本项目为基础的付费代跑、收费代练、收费代刷，都与作者无关，且被明确禁止。**
+
+明确禁止的行为：
+
+- ❌ 打包成「代跑服务」出售，一次收几十块
+- ❌ 在闲鱼 / 淘宝 / QQ 群 / 微信挂「包过」「包成绩」「不通过退款」
+- ❌ 改个名字、换个皮，就当成自己的产品卖
+- ❌ 拿本项目做「技术支持」「代维护」收费
+- ❌ 把 GPL 代码闭源打包后转卖
+
+GPL-3.0 是**有法律效力**的协议：分发修改版必须开源、必须署名、必须同样采用 GPL-3.0。
+拿去闭源卖钱 = 违反协议 = 侵权。
+
+### 写在最后
+
+在 GitHub 上白嫖一个免费开源项目，转手包装成收费代跑卖给同学 ——
+
+**挺行啊？会用 GitHub 找免费项目赚钱，你挺了不起？**
+
+这不是技术，也不是本事。这是拿别人的劳动成果骗同学的钱。
+
+真缺钱去打份工，别拿「开源」两个字当遮羞布。
+
+---
+
+<p align="center">
+  <strong>⚠️ 本项目仅供学习交流，严禁任何形式的付费代跑。</strong><br>
+  <sub>如果你是在网上花钱买到这份代码的 —— 你被骗了，它在这里完全免费。</sub><br>
+  <sub>发现有人收费售卖，欢迎在 Issues 里举报。</sub>
+</p>
