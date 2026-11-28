@@ -1,0 +1,1240 @@
+--- a/grab_device.py
++++ b/grab_device.py
+@@ -1,31 +1,17 @@
+ # -*- coding: utf-8 -*-
+-"""新手机接入时，自动抓取「设备指纹 + 该机上的云运动账户」，存进 accounts.json。
+-
+-为什么需要：每台手机的 deviceId/机型/系统版本都不一样，脚本发请求时如果指纹
+-和真机对不上，服务端一眼就能看出不是同一台设备。这个工具把真机指纹连同账号
+-一起存下来，切换账户时自动带上对应设备的指纹。
+-
+-用法：
+-  python grab_device.py                # 抓当前连接的手机
+-  python grab_device.py --serial ab6143a1
+-  python grab_device.py --list         # 只看连了哪些设备
+-  python grab_device.py --password 密码 # 抓不到 token 时，用密码登录补上
+-
+-抓取顺序：
+-  1. adb 认设备 → 厂商/型号/系统版本
+-  2. 读 App 自己存的 .sys_device_id（这才是服务端认的 deviceId）
+-  3. 从 logcat 找 token（找不到就让你选：App 上登录一次，或用 --password）
+-  4. 用该设备指纹 + token 调 getStudentInfo，拿真实姓名/学号/班级
+-  5. 写进 accounts.json（已有同 deviceId 就更新，没有就新增）
+-"""
++"""Capture an Android device fingerprint and, only on request, bind an account."""
+ 
+ import argparse
++import configparser
++import getpass
+ import json
+ import os
++import platform
+ import re
+ import shutil
+ import subprocess
+ import sys
++import tempfile
+ import time
+ 
+ BASE = os.path.dirname(os.path.abspath(__file__))
+@@ -33,361 +19,313 @@
+ CONF_FILE = os.path.join(BASE, "config.ini")
+ PKG = "com.yunzhi.tiyu"
+ 
+-ADB_CANDIDATES = [
+-    os.environ.get("ADB", ""),
+-    os.path.join(BASE, "platform-tools", "adb.exe" if os.name == "nt" else "adb"),
+-    *[os.path.join(sdk, "platform-tools", "adb.exe" if os.name == "nt" else "adb")
+-      for sdk in (os.environ.get("ANDROID_HOME"), os.environ.get("ANDROID_SDK_ROOT"),
+-                  os.path.join(os.path.expanduser("~"), "AppData", "Local", "Android", "Sdk"),
+-                  os.path.join(os.path.expanduser("~"), "Android", "Sdk"),
+-                  os.path.join(os.path.expanduser("~"), "Library", "Android", "sdk")) if sdk],
+-    "adb",
+-]
+-
+-TOKEN_RE = re.compile(r'"token"\s*:\s*"([A-Za-z0-9\-]{20,64})"')
+-
+-
+-def find_adb():
+-    for c in ADB_CANDIDATES:
+-        if not c:
++
++def adb_candidates():
++    exe = "adb.exe" if os.name == "nt" else "adb"
++    return [os.environ.get("ADB", ""), os.path.join(BASE, "platform-tools", exe),
++            *[os.path.join(sdk, "platform-tools", exe)
++              for sdk in (os.environ.get("ANDROID_HOME"), os.environ.get("ANDROID_SDK_ROOT"),
++                          os.path.join(os.path.expanduser("~"), "AppData", "Local", "Android", "Sdk"),
++                          os.path.join(os.path.expanduser("~"), "Android", "Sdk"),
++                          os.path.join(os.path.expanduser("~"), "Library", "Android", "sdk")) if sdk],
++            "adb"]
++
++
++def find_adb(override=None):
++    for candidate in ([override] if override else adb_candidates()):
++        if not candidate:
+             continue
+-        if os.path.isabs(c):
+-            if os.path.exists(c):
+-                return c
++        if os.path.isabs(candidate) or os.path.dirname(candidate):
++            if os.path.isfile(candidate):
++                return candidate
+         else:
+-            p = shutil.which(c)
+-            if p:
+-                return p
++            found = shutil.which(candidate)
++            if found:
++                return found
+     return None
+ 
+ 
+-def run(adb, args, timeout=20):
++def run(adb, args, timeout=20, input_text=None):
+     try:
+-        r = subprocess.run([adb] + args, capture_output=True, text=True, timeout=timeout,
+-                           encoding="utf-8", errors="replace")
+-        return r.stdout.strip(), r.returncode
+-    except Exception as e:
+-        return f"ERR {e}", 1
++        result = subprocess.run([adb] + args, input=input_text, capture_output=True, text=True,
++                                timeout=timeout, encoding="utf-8", errors="replace", shell=False)
++        return result.stdout.strip(), result.returncode, result.stderr.strip()
++    except Exception as exc:
++        return "", 1, str(exc)
+ 
+ 
+ def list_devices(adb):
+-    out, _ = run(adb, ["devices"])
+-    devs = []
++    out, code, err = run(adb, ["devices"])
++    if code:
++        raise RuntimeError(err or "adb devices failed")
++    devices = []
+     for line in out.splitlines()[1:]:
+         parts = line.split()
+         if len(parts) >= 2 and parts[1] == "device":
+-            devs.append(parts[0])
+-    return devs
++            devices.append(parts[0])
++    return devices
+ 
+ 
+ def grab_fingerprint(adb, serial):
+-    def prop(k):
+-        o, _ = run(adb, ["-s", serial, "shell", "getprop", k])
+-        return o.strip()
++    def prop(key):
++        out, code, err = run(adb, ["-s", serial, "shell", "getprop", key])
++        if code:
++            raise RuntimeError(err or f"adb getprop {key} failed")
++        return out.strip()
+ 
+     brand = prop("ro.product.manufacturer")
+     model = prop("ro.product.model")
+     release = prop("ro.build.version.release")
+-    android_id = run(adb, ["-s", serial, "shell", "settings", "get", "secure", "android_id"])[0].strip()
+-
+-    # App 自己存的 deviceId —— 服务端真正认的那个（64 位 hex）
+-    dev_id = ""
++    android_id, code, err = run(adb, ["-s", serial, "shell", "settings", "get", "secure", "android_id"])
++    if code:
++        raise RuntimeError(err or "adb could not read android_id")
++    device_id = ""
+     for path in (f"/sdcard/Android/data/{PKG}/files/.sys_device_id",
+                  f"/sdcard/Android/data/{PKG}/files/device_id"):
+-        out, code = run(adb, ["-s", serial, "shell", "cat", path])
+-        if code == 0 and out and not out.startswith("cat:"):
+-            cand = out.strip().splitlines()[0].strip()
+-            if re.fullmatch(r"[0-9a-fA-F]{32,128}", cand):
+-                dev_id = cand
++        out, code, _ = run(adb, ["-s", serial, "shell", "cat", path])
++        if code == 0 and out:
++            candidate = out.splitlines()[0].strip()
++            if re.fullmatch(r"[0-9a-fA-F]{32,128}", candidate):
++                device_id = candidate
+                 break
+-
+-    return {
+-        "serial": serial,
+-        "brand": brand,
+-        "model": model,
+-        "device_name": f"{brand}({model})" if brand and model else model or brand,
+-        "sys_edition": release,
+-        "android_id": android_id,
+-        "device_id": dev_id,
+-    }
+-
+-
+-def _dump_ui(adb, serial):
+-    """把当前界面 dump 成 XML 文本。"""
+-    dump = "/sdcard/_dsh_ui.xml"
+-    local = os.path.join(BASE, "_ui_dump.xml")
++    return {"serial": serial, "brand": brand, "model": model,
++            "device_name": f"{brand}({model})" if brand and model else model or brand,
++            "sys_edition": release, "sys_version": release,
++            "android_id": android_id.strip(), "device_id": device_id}
++
++
++def is_wsl():
++    return "microsoft" in (platform.release() + " " + platform.version()).lower() or bool(os.environ.get("WSL_DISTRO_NAME"))
++
++
++def default_sync_dir():
++    if not is_wsl():
++        return None
++    configured = os.environ.get("CLOUDSPORT_WINDOWS_DIR")
++    if configured:
++        return configured
++    candidate = "/mnt/d/CloudSport"
++    return candidate if os.path.isdir(candidate) else None
++
++
++def _read_store(path):
++    if not os.path.exists(path):
++        return {"accounts": [], "current": ""}
++    with open(path, "r", encoding="utf-8") as f:
++        data = json.load(f)
++    if not isinstance(data, dict) or not isinstance(data.get("accounts", []), list):
++        raise ValueError(f"账户文件格式无效：{path}")
++    data.setdefault("accounts", [])
++    data.setdefault("current", "")
++    return data
++
++
++def _atomic_json(path, data):
++    directory = os.path.dirname(os.path.abspath(path))
++    fd, temp_path = tempfile.mkstemp(prefix=".accounts-", suffix=".tmp", dir=directory)
+     try:
+-        run(adb, ["-s", serial, "shell", "uiautomator", "dump", dump], timeout=30)
+-        run(adb, ["-s", serial, "pull", dump, local], timeout=20)
+-        run(adb, ["-s", serial, "shell", "rm", "-f", dump], timeout=10)
+-        if os.path.exists(local):
+-            xml = open(local, "r", encoding="utf-8", errors="replace").read()
+-            os.remove(local)
+-            return xml
+-    except Exception:
+-        pass
+-    return ""
+-
+-
+-def grab_username_from_ui(adb, serial):
+-    """从 App 界面读学号（「我的」页会显示「学号 STUDENT_ID」）。
+-
+-    为什么需要：一台手机可能登着别人的账号，光看设备指纹分不出是谁。
+-    先 dump 当前界面；没读到就启动 App 再 dump 一次。
+-    """
+-    pat = re.compile(r"学号[：:\s]*([0-9]{6,20})")
+-    xml = _dump_ui(adb, serial)
+-    m = pat.search(xml or "")
+-    if m:
+-        return m.group(1)
+-    run(adb, ["-s", serial, "shell", "monkey", "-p", PKG,
+-              "-c", "android.intent.category.LAUNCHER", "1"], timeout=30)
+-    time.sleep(6)
+-    xml = _dump_ui(adb, serial)
+-    m = pat.search(xml or "")
+-    return m.group(1) if m else ""
+-
+-
+-def grab_token_from_logcat(adb, serial, seconds=8):
+-    """从 logcat 里找 token；找不到就启动 App 再找一轮。"""
+-    run(adb, ["-s", serial, "logcat", "-c"])
+-    for attempt in range(2):
+-        if attempt == 1:
+-            run(adb, ["-s", serial, "shell", "monkey", "-p", PKG,
+-                      "-c", "android.intent.category.LAUNCHER", "1"])
+-        deadline = time.time() + seconds
+-        while time.time() < deadline:
+-            out, _ = run(adb, ["-s", serial, "logcat", "-d", "-t", "2000"], timeout=25)
+-            m = TOKEN_RE.search(out)
+-            if m:
+-                return m.group(1)
+-            time.sleep(1.5)
+-    return ""
+-
+-
+-def fetch_profile(dev, token, password=None, username=None):
+-    """用该设备指纹 + (token 或 账号密码) 拿账号信息。"""
+-    sys.path.insert(0, BASE)
+-    import main as M
+-    import configparser
+-
+-    if password and username:
+-        # 临时配置：设备指纹换成这台手机的，账号密码用本次给的
+-        c = configparser.ConfigParser()
+-        c.read(CONF_FILE, encoding="utf-8")
+-        c.set("Login", "username", username)
+-        c.set("Login", "password", password)
+-        c.set("User", "device_id", dev["device_id"])
+-        c.set("User", "device_name", dev["device_name"])
+-        c.set("User", "sys_edition", dev["sys_edition"])
+-        c.set("User", "sys_version", dev["sys_edition"])
+-        c.set("User", "token", "")
+-        c.set("User", "uuid", "")
+-        tmp = os.path.join(BASE, "_grab_tmp.ini")
+-        with open(tmp, "w", encoding="utf-8") as f:
+-            c.write(f)
++        with os.fdopen(fd, "w", encoding="utf-8") as f:
++            json.dump(data, f, ensure_ascii=False, indent=1)
++            f.write("\n")
++        os.replace(temp_path, path)
++    finally:
++        if os.path.exists(temp_path):
++            os.remove(temp_path)
++
++
++def _merge_record(store, record):
++    matches = [item for item in store["accounts"] if item.get("username") == record["username"]
++               and item.get("device_id") == record["device_id"]]
++    if len(matches) > 1:
++        raise ValueError("同一学号和 device_id 存在多条记录，请先在账户管理中处理重复项")
++    target = matches[0] if matches else None
++    if target is None:
++        placeholders = [item for item in store["accounts"]
++                        if item.get("username") == record["username"]
++                        and not item.get("device_id") and not item.get("serial")]
++        target = placeholders[0] if len(placeholders) == 1 else None
++    if target is None:
++        target = {}
++        store["accounts"].append(target)
++    target.update(record)
++
++
++def _sync_record(record, sync_dir):
++    path = os.path.join(sync_dir, "accounts.json")
++    if not os.path.isdir(sync_dir):
++        raise OSError(f"同步目录不存在：{sync_dir}")
++    store = _read_store(path)
++    _merge_record(store, record)
++    _atomic_json(path, store)
++
++
++def _temp_login_config(source_path, dev, username, password):
++    conf = configparser.ConfigParser()
++    conf.read(source_path, encoding="utf-8")
++    for section in ("Login", "User"):
++        if section not in conf:
++            conf.add_section(section)
++    conf.set("Login", "username", username)
++    conf.set("Login", "password", password)
++    values = {"device_id": dev["device_id"], "device_name": dev["device_name"],
++              "sys_edition": dev["sys_edition"], "sys_version": dev["sys_edition"],
++              "android_id": dev["android_id"], "serial": dev["serial"],
++              "brand": dev["brand"], "model": dev["model"], "token": "", "uuid": ""}
++    for key, value in values.items():
++        conf.set("User", key, value)
++    return conf
++
++
++def fetch_profile(dev, username, password, source_conf):
++    """Login and query the profile through a private, disposable config only."""
++    fd, temp_path = tempfile.mkstemp(prefix="cloudsport-bind-", suffix=".ini")
++    try:
++        # mkstemp creates a private file (0600 on POSIX); avoid os.fchmod so
++        # this path also works with the Windows Python launcher.
++        with os.fdopen(fd, "w", encoding="utf-8") as f:
++            conf = _temp_login_config(source_conf, dev, username, password)
++            conf.write(f)
++        from tools.Login import Login
++        result = Login.main(temp_path)
++        if not result:
++            return None, ""
++        token = result[0]
++        conf = configparser.ConfigParser()
++        conf.read(temp_path, encoding="utf-8")
++        conf.set("User", "token", token)
++        import yun_http
++        school_host = conf.get("Yun", "school_host", fallback="").strip()
++        if not school_host:
++            raise RuntimeError("登录配置没有解析出学校地址")
++        client = yun_http.YunClient(yun_http.profile_from_conf(conf), base_url=school_host)
++        reply = client.post_json("/login/getStudentInfo", "", raise_on_business_code=True)
++        return reply.get("data") or {}, token
++    finally:
+         try:
+-            from tools.Login import Login
+-            res = Login.main(tmp)
+-        finally:
++            os.remove(temp_path)
++        except OSError:
++            pass
++
++
++def _record_from_profile(dev, username, password, token, data):
++    name = data.get("realName") or data.get("nickName") or ""
++    record = {**dev, "username": username, "password": password, "token": token,
++              "name": name, "uuid": "", "last_seen": time.strftime("%Y-%m-%d %H:%M")}
++    for src, dst in (("className", "class_name"), ("facName", "fac_name"), ("schoolName", "school_name")):
++        if data.get(src):
++            record[dst] = data[src]
++    if data.get("sex") not in (None, ""):
++        record["sex"] = data["sex"]
++    return record
++
++
++def main(argv=None):
++    parser = argparse.ArgumentParser(description="读取 USB 或无线连接的安卓设备指纹")
++    parser.add_argument("--adb", help="指定 adb 可执行文件路径（WSL 可使用 adb.exe）")
++    parser.add_argument("--connect", metavar="HOST:PORT", help="连接并选择指定的 adb 无线端点")
++    parser.add_argument("--pair", metavar="HOST:PAIRPORT", help="配对无线调试端点；需同时指定 --connect")
++    parser.add_argument("--serial", help="指定确切的 adb 设备序列号")
++    parser.add_argument("--list", action="store_true", help="列出已连接的 adb 设备")
++    parser.add_argument("--no-login", action="store_true", help="只显示设备信息")
++    parser.add_argument("--bind", action="store_true", help="明确允许命令行自动登录并绑定账户")
++    parser.add_argument("--username", help="绑定账户的学号/用户名")
++    parser.add_argument("--password", help="账户密码；auto 表示使用用户名末六位")
++    parser.add_argument("--sync-dir", help="指定 Windows 项目目录并合并绑定的账户记录")
++    parser.add_argument("--no-sync", action="store_true", help="关闭 WSL 到 Windows 项目的自动同步")
++    args = parser.parse_args(argv)
++    try:
++        adb = find_adb(args.adb)
++        if not adb:
++            raise RuntimeError("找不到 adb；请设置 PATH、ADB 环境变量或使用 --adb 指定路径")
++        if args.pair:
++            if not args.connect:
++                raise RuntimeError("--pair 需要同时指定 --connect 手机IP:连接端口")
++            code = getpass.getpass("请输入无线调试配对码：")
++            out, status, err = run(adb, ["pair", args.pair], timeout=45, input_text=code + "\n")
++            if status or re.search(r"\b(failed|error)\b", out, re.I):
++                raise RuntimeError(err or "adb 配对失败")
++        if args.connect:
++            out, status, err = run(adb, ["connect", args.connect], timeout=30)
++            if status or re.search(r"failed to connect|cannot connect|connection refused|no route", out, re.I):
++                raise RuntimeError(err or f"adb 连接 {args.connect} 失败")
++        devices = list_devices(adb)
++        if args.list:
++            print("已连接设备：", ", ".join(devices) if devices else "（无）")
++            return 0
++        if args.connect:
++            serial = args.connect
++            if serial not in devices:
++                raise RuntimeError(f"指定端点 {serial} 未连接或尚未授权")
++            if args.serial and args.serial != serial:
++                raise RuntimeError("--serial 和 --connect 指定了不同的设备")
++        elif args.serial:
++            serial = args.serial
++            if serial not in devices:
++                raise RuntimeError(f"设备 {serial} 未连接")
++        elif len(devices) == 1:
++            serial = devices[0]
++        elif len(devices) > 1:
++            raise RuntimeError("检测到多台设备，请使用 --serial 或 --connect 明确选择目标")
++        else:
++            raise RuntimeError("未检测到已授权的安卓设备")
++
++        dev = grab_fingerprint(adb, serial)
++        print(f"Serial      : {dev['serial']}")
++        print(f"Brand       : {dev['brand']}")
++        print(f"Model       : {dev['model']}")
++        print(f"Device name : {dev['device_name']}")
++        print(f"Sys edition : {dev['sys_edition']}")
++        print(f"Sys version : {dev['sys_version']}")
++        print(f"android_id  : {dev['android_id']}")
++        print(f"App device_id: {dev['device_id']}")
++        if args.no_login:
++            return 0
++        bind = args.bind
++        if not bind and sys.stdin.isatty():
++            bind = input("是否登录并将此设备绑定到一个账户？[y/N] ").strip().lower() in ("y", "yes")
++        if not bind:
++            print("仅显示设备信息；账户文件和配置文件均未更改。")
++            return 0
++        username = (args.username or "").strip() or input("请输入账户学号/用户名：").strip()
++        if not username:
++            raise RuntimeError("绑定设备需要明确输入学号或用户名")
++        if not dev["device_id"]:
++            raise RuntimeError("未读到 App 的 device_id；本次不登录、不绑定，请先在手机上安装并启动云运动")
++        password = args.password
++        if password == "auto":
++            password = username[-6:]
++        elif not password:
++            password = getpass.getpass("请输入账户密码：")
++        if not password:
++            raise RuntimeError("绑定设备需要输入对应账户的密码")
++        sync_dir = None if args.no_sync else args.sync_dir or default_sync_dir()
++        source_conf = os.path.join(sync_dir, "config.ini") if sync_dir else CONF_FILE
++        if not os.path.isfile(source_conf):
++            raise RuntimeError(f"找不到登录基础配置：{source_conf}")
++        try:
++            data, token = fetch_profile(dev, username, password, source_conf)
++        except ImportError as exc:
++            raise RuntimeError("缺少登录依赖。WSL 请先创建独立环境："
++                               "python3 -m venv .venv-wsl，然后执行 "
++                               ".venv-wsl/bin/python -m pip install -r requirements.txt") from exc
++        if not token or not data or data.get("userName") != username:
++            raise RuntimeError("登录结果未验证指定学号，账户文件未更改")
++        record = _record_from_profile(dev, username, password, token, data)
++        source_store = _read_store(ACC_FILE)
++        _merge_record(source_store, record)
++        _atomic_json(ACC_FILE, source_store)
++        if sync_dir:
+             try:
+-                os.remove(tmp)
+-            except OSError:
+-                pass
+-        if not res:
+-            print("[!] 登录失败：学号或密码不对，也可能这台手机上登的不是这个账号。")
+-            print("    建议：在那台手机的云运动里看一眼「我的」页显示的学号，再用它登录。")
+-            return None, ""
+-        token = res[0]
+-
+-    M.set_args(CONF_FILE)
+-    M.my_token = token
+-    M.my_device_id = dev["device_id"]
+-    M.my_device_name = dev["device_name"]
+-    M.my_sys_edition = dev["sys_edition"]
+-    M.my_sys_version = dev["sys_edition"]
+-    M._CLIENT = None
+-    client = M.default_client()
+-    try:
+-        r = client.post_json("/login/getStudentInfo", "", raise_on_business_code=True)
+-        return r.get("data") or {}, token
+-    except Exception as e:
+-        print(f"[!] 查询账号失败：{type(e).__name__}: {e}")
+-        return None, token
+-
+-
+-def load_store():
+-    if os.path.exists(ACC_FILE):
+-        try:
+-            d = json.load(open(ACC_FILE, encoding="utf-8"))
+-            d.setdefault("accounts", [])
+-            d.setdefault("current", "")
+-            return d
+-        except Exception:
+-            pass
+-    return {"accounts": [], "current": ""}
+-
+-
+-def save_store(d):
+-    tmp = ACC_FILE + ".tmp"
+-    with open(tmp, "w", encoding="utf-8") as f:
+-        json.dump(d, f, ensure_ascii=False, indent=1)
+-    os.replace(tmp, ACC_FILE)
+-
+-
+-def main():
+-    ap = argparse.ArgumentParser(description="抓取新手机的设备指纹和云运动账户")
+-    ap.add_argument("--serial", default=None, help="adb 序列号（多设备时指定）")
+-    ap.add_argument("--list", action="store_true", help="只列出已连接设备")
+-    ap.add_argument("--password", default=None,
+-                    help="抓不到 token 时用密码登录；填 auto 表示用「学号后 6 位」")
+-    ap.add_argument("--username", default=None, help="配合 --password 用的学号")
+-    ap.add_argument("--no-login", action="store_true", help="不尝试抓 token，只存设备指纹")
+-    a = ap.parse_args()
+-
+-    # 你们学校的密码规则：学号后 6 位
+-    if a.password == "auto":
+-        if not a.username:
+-            print("[!] --password auto 需要同时给 --username 学号")
+-            return 1
+-        a.password = a.username[-6:]
+-        print(f"[提示] 密码按「学号后 6 位」取：{a.password}")
+-
+-    adb = find_adb()
+-    if not adb:
+-        print("[!] 找不到 adb。请把 adb 放进 PATH，或设置环境变量 ADB 指向 adb.exe")
++                _sync_record(record, sync_dir)
++            except (OSError, ValueError) as exc:
++                raise RuntimeError(f"本地账户已保存，但同步到 Windows 失败：{exc}") from exc
++            print(f"账户已绑定并同步到 {sync_dir}")
++        else:
++            print("账户已绑定并写入 accounts.json")
++        return 0
++    except Exception as exc:
++        print(f"[!] {exc}", file=sys.stderr)
+         return 1
+-
+-    devs = list_devices(adb)
+-    if not devs:
+-        print("[!] 没有检测到已连接的安卓设备（手机开 USB 调试了吗？）")
+-        return 1
+-    if a.list:
+-        print("已连接设备：", ", ".join(devs))
+-        return 0
+-
+-    serial = a.serial or devs[0]
+-    if serial not in devs:
+-        print(f"[!] 设备 {serial} 不在列表里：{devs}")
+-        return 1
+-    if len(devs) > 1 and not a.serial:
+-        print(f"[提示] 检测到多台设备 {devs}，默认用 {serial}，可用 --serial 指定")
+-
+-    print(f"[1/4] 读取设备指纹（{serial}）…")
+-    dev = grab_fingerprint(adb, serial)
+-    print(f"      厂商/型号 : {dev['device_name']}")
+-    print(f"      系统版本   : Android {dev['sys_edition']}")
+-    print(f"      android_id: {dev['android_id'] or '(读不到，可能被系统限制)'}")
+-    print(f"      deviceId  : {dev['device_id'] or '(读不到 App 的 .sys_device_id)'}")
+-    if not dev["device_id"]:
+-        print("[!] 没能读到 App 的 deviceId。请确认手机上装了云运动并至少启动过一次。")
+-        if not dev["android_id"]:
+-            return 1
+-
+-    print(f"[2/5] 从 App 界面读学号（请让 App 停在「我的」页）…")
+-    ui_user = grab_username_from_ui(adb, serial)
+-    print("      " + (f"读到学号 {ui_user}" if ui_user else "没读到（App 不在「我的」页？可忽略）"))
+-
+-    token = ""
+-    if not a.no_login:
+-        print("[3/5] 从 logcat 找 token …")
+-        token = grab_token_from_logcat(adb, serial)
+-        print("      " + ("已抓到" if token else "没抓到"))
+-    else:
+-        print("[3/5] 跳过 token 抓取")
+-
+-    data = None
+-    if token or (a.password and a.username):
+-        print("[4/5] 用该设备指纹查询账号信息 …")
+-        data, token = fetch_profile(dev, token, a.password, a.username)
+-        if data:
+-            token = token or ""
+-    else:
+-        print("[4/5] 没有 token/密码，跳过账号查询（只存设备指纹）")
+-        print("      想连账号一起抓：加 --username 学号 --password 密码")
+-
+-    store = load_store()
+-    username = (data or {}).get("userName") or a.username or ui_user or ""
+-    # 一台手机一条记录：优先按 serial 认（同一账号也可能有多台手机），
+-    # 其次按 deviceId，最后才按学号找"没绑过设备"的空条目。
+-    target = None
+-    for acc in store["accounts"]:
+-        if acc.get("username", "") == username and acc.get("serial") == serial:
+-            target = acc
+-            break
+-    if target is None:
+-        for acc in store["accounts"]:
+-            if (acc.get("username", "") == username and dev["device_id"]
+-                    and acc.get("device_id") == dev["device_id"]):
+-                target = acc
+-                break
+-    if target is None and username:
+-        for acc in store["accounts"]:
+-            if (acc.get("username") == username and not acc.get("serial")
+-                    and not acc.get("device_id")):
+-                target = acc
+-                break
+-
+-    if target is None:
+-        target = {"username": username, "name": "", "password": "", "token": "",
+-                  "uuid": "", "last_used": ""}
+-        store["accounts"].append(target)
+-
+-    if dev["device_id"] and target.get("device_id") != dev["device_id"]:
+-        target["token"] = ""
+-        target["uuid"] = ""
+-    target.update({
+-        "device_id": dev["device_id"] or target.get("device_id", ""),
+-        "device_name": dev["device_name"],
+-        "sys_edition": dev["sys_edition"],
+-        "sys_version": dev["sys_edition"],
+-        "android_id": dev["android_id"],
+-        "serial": serial,
+-        "model": dev["model"],
+-        "brand": dev["brand"],
+-        "last_seen": time.strftime("%Y-%m-%d %H:%M"),
+-    })
+-    if data:
+-        target["name"] = data.get("realName") or data.get("nickName") or target.get("name", "")
+-        target["class_name"] = data.get("className") or target.get("class_name", "")
+-        target["fac_name"] = data.get("facName") or target.get("fac_name", "")
+-        target["school_name"] = data.get("schoolName") or target.get("school_name", "")
+-        if data.get("sex") is not None:
+-            target["sex"] = data.get("sex")
+-    if token:
+-        target["token"] = token
+-    if a.password:
+-        target["password"] = a.password
+-
+-    save_store(store)
+-
+-    # 如果抓的就是 config.ini 里当前那个账户，顺手把最新 token/指纹写回 config
+-    try:
+-        import configparser
+-        c = configparser.ConfigParser()
+-        c.read(CONF_FILE, encoding="utf-8")
+-        if username and token and c.get("Login", "username", fallback="") == username:
+-            c.set("User", "token", token)
+-            c.set("User", "device_id", dev["device_id"])
+-            c.set("User", "device_name", dev["device_name"])
+-            c.set("User", "sys_edition", dev["sys_edition"])
+-            c.set("User", "sys_version", dev["sys_edition"])
+-            with open(CONF_FILE, "w", encoding="utf-8") as f:
+-                c.write(f)
+-            print("[已同步] config.ini 的 token / 设备指纹已更新为本次抓到的值")
+-    except Exception as e:
+-        print(f"[提示] 没能写回 config.ini：{e}")
+-
+-    print("[5/5] 写入 accounts.json")
+-    print("=" * 56)
+-    print(f"  学号   : {username or '(未获取到，只存了设备)'}")
+-    print(f"  姓名   : {target.get('name') or '(未知)'}")
+-    print(f"  班级   : {target.get('class_name') or '-'}")
+-    print(f"  设备   : {dev['device_name']}  Android {dev['sys_edition']}")
+-    print(f"  deviceId: {dev['device_id'][:16]}…" if dev["device_id"] else "  deviceId: -")
+-    print("=" * 56)
+-    print("提示：双击 账户管理.bat 可以看到所有设备/账户，切换时会自动带上对应指纹。")
+-    return 0
+ 
+ 
+ if __name__ == "__main__":
+--- a/tests/test_account_isolation.py
++++ b/tests/test_account_isolation.py
+@@ -129,42 +129,34 @@
+         self.assertEqual(self.store['accounts'][-1]['sys_version'], '15')
+         self.assertFalse(A.import_from_conf(self.store))
+ 
+-    def test_capture_same_phone_new_user_does_not_replace_old_users_credentials(self):
++    def test_default_noninteractive_capture_is_device_info_only(self):
+         dev = dict(serial='alice-serial', device_id='alice-device', device_name='Phone',
+-                   brand='Xiaomi', model='Phone', sys_edition='16', android_id='android')
+-        fake_main = types.SimpleNamespace(
+-            set_args=lambda path: None,
+-            default_client=lambda: types.SimpleNamespace(post_json=lambda *a, **k:
+-                {'data': {'userName': 'bob', 'realName': 'Bob'}}))
++                   brand='Xiaomi', model='Phone', sys_edition='16', sys_version='16', android_id='android')
+         with patch.object(sys, 'argv', ['grab_device.py']), \
+              patch.object(G, 'find_adb', return_value='adb'), \
+              patch.object(G, 'list_devices', return_value=['alice-serial']), \
+              patch.object(G, 'grab_fingerprint', return_value=dev), \
+-             patch.object(G, 'grab_username_from_ui', return_value='bob'), \
+-             patch.object(G, 'grab_token_from_logcat', return_value='new-bob-token'), \
+-             patch.dict(sys.modules, {'main': fake_main}), redirect_stdout(io.StringIO()):
++             patch.object(sys, 'stdin', types.SimpleNamespace(isatty=lambda: False)), redirect_stdout(io.StringIO()):
+             self.assertEqual(G.main(), 0)
+         saved = A.load_store()['accounts']
+         self.assertEqual(saved[0], self.first)
+         self.assertEqual(saved[1], self.second)
+-        bob = next(a for a in saved if a['username'] == 'bob' and a['device_id'] == dev['device_id'])
+-        self.assertEqual(bob['token'], 'new-bob-token')
+-        self.assertEqual(bob['sys_version'], '16')
++        self.assertEqual(saved, [self.first, self.second])
+ 
+-    def test_capture_new_device_invalidates_old_session_when_no_token_obtained(self):
++    def test_no_login_capture_does_not_change_device_accounts_or_config(self):
+         dev = dict(serial='alice-serial', device_id='new-device', device_name='Phone',
+-                   brand='Xiaomi', model='Phone', sys_edition='16', android_id='android')
++                   brand='Xiaomi', model='Phone', sys_edition='16', sys_version='16', android_id='android')
++        before_store = copy.deepcopy(self.store)
++        before_conf = self.conf_path.read_bytes()
+         with patch.object(sys, 'argv', ['grab_device.py', '--no-login']), \
+              patch.object(G, 'find_adb', return_value='adb'), \
+              patch.object(G, 'list_devices', return_value=['alice-serial']), \
+              patch.object(G, 'grab_fingerprint', return_value=dev), \
+-             patch.object(G, 'grab_username_from_ui', return_value='alice'), \
+              redirect_stdout(io.StringIO()):
+             self.assertEqual(G.main(), 0)
+         alice = A.load_store()['accounts'][0]
+-        self.assertEqual(alice['device_id'], 'new-device')
+-        self.assertEqual(alice['token'], '')
+-        self.assertEqual(alice['uuid'], '')
++        self.assertEqual(alice, before_store['accounts'][0])
++        self.assertEqual(self.conf_path.read_bytes(), before_conf)
+ 
+     def test_refresh_metadata_uses_current_device_and_rejects_wrong_user(self):
+         sibling = dict(self.first, device_id='other-device', name='Sibling')
+--- /dev/null
++++ b/tests/test_grab_device.py
+@@ -0,0 +1,317 @@
++"""Offline tests for safe wireless capture and account binding."""
++import configparser
++import copy
++import json
++import os
++from pathlib import Path
++import sys
++import tempfile
++import types
++import unittest
++from contextlib import redirect_stderr, redirect_stdout
++from io import StringIO
++from unittest.mock import patch
++
++ROOT = Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(ROOT))
++import grab_device as G
++
++
++class GrabDeviceTests(unittest.TestCase):
++    def setUp(self):
++        self.tmp = tempfile.TemporaryDirectory()
++        self.addCleanup(self.tmp.cleanup)
++        self.root = Path(self.tmp.name)
++        self.store_path = self.root / "accounts.json"
++        self.conf_path = self.root / "config.ini"
++        conf = configparser.ConfigParser()
++        conf["Yun"] = {"school_name": "School", "school_host": "https://school.invalid",
++                       "school_id": "123", "school_login_url": "appLogin"}
++        conf["Login"] = {"username": "old-user", "password": "old-password"}
++        conf["User"] = {"device_id": "old-device", "token": "old-token", "uuid": "old-uuid"}
++        with self.conf_path.open("w", encoding="utf-8") as f:
++            conf.write(f)
++        self.dev = {"serial": "10.0.0.3:5555", "brand": "Brand", "model": "Phone",
++                    "device_name": "Brand(Phone)", "sys_edition": "16", "sys_version": "16",
++                    "android_id": "android-id", "device_id": "a" * 64}
++        self.old = {"username": "alice", "password": "alice-pass", "token": "alice-token",
++                    "device_id": "a" * 64, "serial": "usb-old", "name": "Alice", "custom": "keep", "uuid": "old-session"}
++        self.other = {"username": "alice", "password": "other-pass", "token": "other-token",
++                      "device_id": "b" * 64, "serial": "other-device"}
++        self.write_store({"accounts": [copy.deepcopy(self.old), copy.deepcopy(self.other)], "current": "alice"})
++        self.conf_before = self.conf_path.read_bytes()
++        self.patches = [patch.object(G, "ACC_FILE", str(self.store_path)),
++                        patch.object(G, "CONF_FILE", str(self.conf_path))]
++        for item in self.patches:
++            item.start(); self.addCleanup(item.stop)
++
++    def write_store(self, data):
++        self.store_path.write_text(json.dumps(data), encoding="utf-8")
++
++    def store(self):
++        return json.loads(self.store_path.read_text(encoding="utf-8"))
++
++    def stub_login_modules(self, login_main, observations):
++        login_module = types.ModuleType("tools.Login")
++        login_module.Login = types.SimpleNamespace(main=login_main)
++        yun_module = types.ModuleType("yun_http")
++        yun_module.profile_from_conf = lambda conf: conf
++        class Client:
++            def __init__(self, profile, base_url=""):
++                observations.append(("client", base_url, profile.get("User", "token"), profile.get("User", "uuid")))
++            def post_json(self, route, body, **kwargs):
++                observations.append(("query", route, body, kwargs))
++                return {"data": {"userName": "alice"}}
++        yun_module.YunClient = Client
++        return patch.dict(sys.modules, {"tools.Login": login_module, "yun_http": yun_module})
++
++    def test_fetch_profile_uses_private_fingerprint_config_and_fresh_login_host(self):
++        observations = []
++        paths = []
++        real_mkstemp = tempfile.mkstemp
++        def capture_mkstemp(*args, **kwargs):
++            result = real_mkstemp(*args, **kwargs)
++            paths.append(result[1])
++            return result
++        def login(path):
++            conf = configparser.ConfigParser(); conf.read(path, encoding="utf-8")
++            observations.append(("login", conf["Login"]["username"], conf["Login"]["password"],
++                                conf["User"]["device_id"], conf["User"]["device_name"],
++                                conf["User"]["sys_edition"], conf["User"]["token"], conf["User"]["uuid"]))
++            conf.set("Yun", "school_host", "https://fresh.school.invalid")
++            with open(path, "w", encoding="utf-8") as f: conf.write(f)
++            return ("fresh-token", self.dev["device_id"], self.dev["device_name"], "ignored-uuid", "16")
++        with self.stub_login_modules(login, observations), patch.object(G.tempfile, "mkstemp", side_effect=capture_mkstemp), \
++             patch.object(G.os, "fchmod", side_effect=AssertionError("must not use fchmod"), create=True):
++            data, token = G.fetch_profile(self.dev, "alice", "own-password", str(self.conf_path))
++        self.assertEqual((data["userName"], token), ("alice", "fresh-token"))
++        self.assertEqual(observations[0], ("login", "alice", "own-password", self.dev["device_id"],
++                                           self.dev["device_name"], "16", "", ""))
++        self.assertEqual(observations[1], ("client", "https://fresh.school.invalid", "fresh-token", ""))
++        self.assertEqual(observations[2][1], "/login/getStudentInfo")
++        self.assertEqual(len(paths), 1)
++        self.assertFalse(os.path.exists(paths[0]))
++
++    def test_fetch_profile_cleans_temporary_config_when_login_fails(self):
++        observations = []
++        paths = []
++        real_mkstemp = tempfile.mkstemp
++        def capture_mkstemp(*args, **kwargs):
++            result = real_mkstemp(*args, **kwargs)
++            paths.append(result[1])
++            return result
++        def login(path):
++            raise RuntimeError("offline fixture failure")
++        with self.stub_login_modules(login, observations), patch.object(G.tempfile, "mkstemp", side_effect=capture_mkstemp):
++            with self.assertRaisesRegex(RuntimeError, "offline fixture"):
++                G.fetch_profile(self.dev, "alice", "own-password", str(self.conf_path))
++        self.assertEqual(len(paths), 1)
++        self.assertFalse(os.path.exists(paths[0]))
++
++    def test_connect_selects_exact_endpoint_with_other_devices_attached(self):
++        def fake_run(adb, args, **kwargs):
++            if args[0] == "connect":
++                return "connected", 0, ""
++            if args == ["devices"]:
++                return "List of devices attached\nusb-1 device\n10.0.0.3:5555 device\n", 0, ""
++            return "", 0, ""
++        with patch.object(sys, "argv", ["grab_device.py", "--connect", self.dev["serial"], "--no-login"]), \
++             patch.object(G, "find_adb", return_value="adb"), patch.object(G, "run", side_effect=fake_run), \
++             patch.object(G, "grab_fingerprint", return_value=self.dev.copy()) as grab, redirect_stdout(StringIO()):
++            self.assertEqual(G.main(), 0)
++        grab.assert_called_once_with("adb", self.dev["serial"])
++
++    def test_pairing_code_goes_to_stdin_and_pair_endpoint_is_not_device_serial(self):
++        calls = []
++        def fake_run(adb, args, **kwargs):
++            calls.append((args, kwargs))
++            if args[0] == "devices":
++                return f"List of devices attached\n{self.dev['serial']} device\n", 0, ""
++            return "paired", 0, ""
++        with patch.object(sys, "argv", ["grab_device.py", "--pair", "10.0.0.3:37123", "--connect", self.dev["serial"], "--no-login"]), \
++             patch.object(G, "find_adb", return_value="adb"), patch.object(G, "run", side_effect=fake_run), \
++             patch.object(G.getpass, "getpass", return_value="123456"), \
++             patch.object(G, "grab_fingerprint", return_value=self.dev.copy()), redirect_stdout(StringIO()):
++            self.assertEqual(G.main(), 0)
++        self.assertEqual(calls[0][0], ["pair", "10.0.0.3:37123"])
++        self.assertEqual(calls[0][1]["input_text"], "123456\n")
++        self.assertNotIn("123456", calls[0][0])
++
++    def test_connection_failure_never_falls_back_to_another_phone(self):
++        before = self.store_path.read_bytes()
++        for result in [("failed to connect", 0, ""), ("", 1, "connection denied")]:
++            with self.subTest(result=result), patch.object(G, "find_adb", return_value="adb"), \
++                 patch.object(G, "run", return_value=result), \
++                 patch.object(G, "grab_fingerprint") as grab, \
++                 redirect_stdout(StringIO()), redirect_stderr(StringIO()):
++                self.assertEqual(G.main(["--connect", self.dev["serial"], "--no-login"]), 1)
++            grab.assert_not_called()
++            self.assertEqual(self.store_path.read_bytes(), before)
++
++    def test_multiple_devices_without_selection_fails(self):
++        with patch.object(sys, "argv", ["grab_device.py"]), patch.object(G, "find_adb", return_value="adb"), \
++             patch.object(G, "list_devices", return_value=["one", "two"]), redirect_stdout(StringIO()), \
++             redirect_stderr(StringIO()):
++            self.assertEqual(G.main(), 1)
++
++    def test_device_only_modes_and_credentials_alone_leave_files_unchanged(self):
++        before_store, before_conf = self.store_path.read_bytes(), self.conf_path.read_bytes()
++        for args in (["--no-login"], ["--username", "bob", "--password", "pw"]):
++            with patch.object(sys, "argv", ["grab_device.py", *args]), patch.object(G, "find_adb", return_value="adb"), \
++                 patch.object(G, "list_devices", return_value=[self.dev["serial"]]), \
++                 patch.object(G, "grab_fingerprint", return_value=self.dev.copy()), \
++                 patch.object(sys.stdin, "isatty", return_value=False), redirect_stdout(StringIO()):
++                self.assertEqual(G.main(), 0)
++            self.assertEqual(self.store_path.read_bytes(), before_store)
++            self.assertEqual(self.conf_path.read_bytes(), before_conf)
++
++    def test_successful_binding_updates_only_matching_account_and_preserves_sibling_device(self):
++        profile = {"userName": "alice", "realName": "Alice Updated"}
++        with patch.object(sys, "argv", ["grab_device.py", "--bind", "--username", "alice", "--password", "new-pass", "--no-sync"]), \
++             patch.object(G, "find_adb", return_value="adb"), patch.object(G, "list_devices", return_value=[self.dev["serial"]]), \
++             patch.object(G, "grab_fingerprint", return_value=self.dev.copy()), \
++             patch.object(G, "fetch_profile", return_value=(profile, "new-token")), redirect_stdout(StringIO()):
++            self.assertEqual(G.main(), 0)
++        saved = self.store()
++        self.assertEqual(saved["current"], "alice")
++        self.assertEqual(saved["accounts"][0]["token"], "new-token")
++        self.assertEqual(saved["accounts"][0]["custom"], "keep")
++        self.assertEqual(saved["accounts"][0]["uuid"], "")
++        self.assertEqual(saved["accounts"][1], self.other)
++        self.assertEqual(self.conf_path.read_bytes(), self.conf_before)
++
++    def test_new_username_on_same_phone_adds_account_without_changing_existing_user(self):
++        original = copy.deepcopy(self.old)
++        with patch.object(sys, "argv", ["grab_device.py", "--bind", "--username", "bob", "--password", "bob-pass", "--no-sync"]), \
++             patch.object(G, "find_adb", return_value="adb"), patch.object(G, "list_devices", return_value=[self.dev["serial"]]), \
++             patch.object(G, "grab_fingerprint", return_value=self.dev.copy()), \
++             patch.object(G, "fetch_profile", return_value=({"userName": "bob", "realName": "Bob"}, "bob-token")), redirect_stdout(StringIO()):
++            self.assertEqual(G.main(), 0)
++        saved = self.store()
++        self.assertEqual(saved["accounts"][0], original)
++        bob = next(item for item in saved["accounts"] if item["username"] == "bob")
++        self.assertEqual((bob["password"], bob["token"], bob["device_id"]),
++                         ("bob-pass", "bob-token", self.dev["device_id"]))
++
++    def test_wsl_default_sync_uses_detected_project_and_no_sync_disables_it(self):
++        target = self.root / "windows-auto"; target.mkdir()
++        (target / "config.ini").write_text("[Yun]\nschool_name = Windows School\n", encoding="utf-8")
++        target_store = target / "accounts.json"
++        target_store.write_text(json.dumps({"current": "keep-current", "accounts": []}), encoding="utf-8")
++        with patch.object(sys, "argv", ["grab_device.py", "--bind", "--username", "alice", "--password", "pw"]), \
++             patch.object(G, "find_adb", return_value="adb"), patch.object(G, "list_devices", return_value=[self.dev["serial"]]), \
++             patch.object(G, "grab_fingerprint", return_value=self.dev.copy()), \
++             patch.object(G, "fetch_profile", return_value=({"userName": "alice"}, "bound-token")) as fetch, \
++             patch.object(G, "default_sync_dir", return_value=str(target)), \
++             patch.dict(os.environ, {"CLOUDSPORT_WINDOWS_DIR": ""}), redirect_stdout(StringIO()):
++            self.assertEqual(G.main(), 0)
++        self.assertEqual(fetch.call_args.args[3], str(target / "config.ini"))
++        with patch.object(G, "is_wsl", return_value=True), patch.object(G.os.path, "isdir", return_value=True), \
++             patch.dict(os.environ, {"CLOUDSPORT_WINDOWS_DIR": ""}):
++            self.assertEqual(G.default_sync_dir(), "/mnt/d/CloudSport")
++        saved = json.loads(target_store.read_text(encoding="utf-8"))
++        self.assertEqual(saved["current"], "keep-current")
++        self.assertEqual(saved["accounts"][0]["token"], "bound-token")
++
++        before_target, before_local = target_store.read_bytes(), self.store_path.read_bytes()
++        with patch.object(sys, "argv", ["grab_device.py", "--bind", "--username", "alice", "--password", "pw", "--no-sync"]), \
++             patch.object(G, "find_adb", return_value="adb"), patch.object(G, "list_devices", return_value=[self.dev["serial"]]), \
++             patch.object(G, "grab_fingerprint", return_value=self.dev.copy()), \
++             patch.object(G, "fetch_profile", return_value=({"userName": "alice"}, "second-token")), \
++             patch.object(G, "default_sync_dir", side_effect=AssertionError("no-sync must bypass default selection")), redirect_stdout(StringIO()):
++            self.assertEqual(G.main(), 0)
++        self.assertEqual(target_store.read_bytes(), before_target)
++        self.assertNotEqual(self.store_path.read_bytes(), before_local)
++
++    def test_wrong_or_missing_profile_user_and_missing_device_id_do_not_write(self):
++        original_store, original_conf = self.store_path.read_bytes(), self.conf_path.read_bytes()
++        for profile in ({"userName": "bob"}, {"realName": "Alice"}):
++            with patch.object(sys, "argv", ["grab_device.py", "--bind", "--username", "alice", "--password", "pw", "--no-sync"]), \
++                 patch.object(G, "find_adb", return_value="adb"), patch.object(G, "list_devices", return_value=[self.dev["serial"]]), \
++                 patch.object(G, "grab_fingerprint", return_value=self.dev.copy()), patch.object(G, "fetch_profile", return_value=(profile, "token")), \
++                 redirect_stdout(StringIO()), redirect_stderr(StringIO()):
++                self.assertEqual(G.main(), 1)
++            self.assertEqual(self.store_path.read_bytes(), original_store)
++            self.assertEqual(self.conf_path.read_bytes(), original_conf)
++        dev = self.dev.copy(); dev["device_id"] = ""
++        with patch.object(sys, "argv", ["grab_device.py", "--bind", "--username", "alice", "--password", "pw", "--no-sync"]), \
++             patch.object(G, "find_adb", return_value="adb"), patch.object(G, "list_devices", return_value=[dev["serial"]]), \
++             patch.object(G, "grab_fingerprint", return_value=dev), patch.object(G, "fetch_profile") as fetch, \
++             redirect_stdout(StringIO()), redirect_stderr(StringIO()):
++            self.assertEqual(G.main(), 1)
++        fetch.assert_not_called()
++        self.assertEqual(self.store_path.read_bytes(), original_store)
++
++    def test_login_failure_does_not_write_any_account_store(self):
++        original_store = self.store_path.read_bytes()
++        with patch.object(sys, "argv", ["grab_device.py", "--bind", "--username", "alice", "--password", "pw", "--no-sync"]), \
++             patch.object(G, "find_adb", return_value="adb"), patch.object(G, "list_devices", return_value=[self.dev["serial"]]), \
++             patch.object(G, "grab_fingerprint", return_value=self.dev.copy()), patch.object(G, "fetch_profile", return_value=(None, "")), \
++             redirect_stdout(StringIO()), redirect_stderr(StringIO()):
++            self.assertEqual(G.main(), 1)
++        self.assertEqual(self.store_path.read_bytes(), original_store)
++
++    def test_interactive_decline_is_read_only(self):
++        original_store, original_conf = self.store_path.read_bytes(), self.conf_path.read_bytes()
++        with patch.object(sys, "argv", ["grab_device.py"]), patch.object(G, "find_adb", return_value="adb"), \
++             patch.object(G, "list_devices", return_value=[self.dev["serial"]]), \
++             patch.object(G, "grab_fingerprint", return_value=self.dev.copy()), patch.object(sys.stdin, "isatty", return_value=True), \
++             patch("builtins.input", return_value="n"), redirect_stdout(StringIO()):
++            self.assertEqual(G.main(), 0)
++        self.assertEqual(self.store_path.read_bytes(), original_store)
++        self.assertEqual(self.conf_path.read_bytes(), original_conf)
++
++    def test_windows_sync_merges_latest_store_and_preserves_current_and_config(self):
++        target = self.root / "windows"
++        target.mkdir()
++        target_conf = target / "config.ini"
++        target_conf.write_bytes(b"[Yun]\nschool_name = Windows School\n")
++        target_accounts = target / "accounts.json"
++        target_accounts.write_text(json.dumps({"current": "target-user", "accounts": [{"username": "other", "token": "keep"}]}), encoding="utf-8")
++        config_before = target_conf.read_bytes()
++        with patch.object(sys, "argv", ["grab_device.py", "--bind", "--username", "alice", "--password", "pw", "--sync-dir", str(target)]), \
++             patch.object(G, "find_adb", return_value="adb"), patch.object(G, "list_devices", return_value=[self.dev["serial"]]), \
++             patch.object(G, "grab_fingerprint", return_value=self.dev.copy()), \
++             patch.object(G, "fetch_profile", return_value=({"userName": "alice"}, "bound-token")), redirect_stdout(StringIO()):
++            self.assertEqual(G.main(), 0)
++        target_saved = json.loads(target_accounts.read_text(encoding="utf-8"))
++        self.assertEqual(target_saved["current"], "target-user")
++        self.assertEqual(target_saved["accounts"][0], {"username": "other", "token": "keep"})
++        self.assertEqual(target_saved["accounts"][1]["token"], "bound-token")
++        self.assertEqual(target_conf.read_bytes(), config_before)
++
++    def test_bad_sync_store_fails_without_replacing_target_data(self):
++        target = self.root / "bad-target"; target.mkdir()
++        (target / "config.ini").write_text("[Yun]\nschool_name = Windows School\n", encoding="utf-8")
++        path = target / "accounts.json"; path.write_text("not json", encoding="utf-8")
++        with patch.object(sys, "argv", ["grab_device.py", "--bind", "--username", "alice", "--password", "pw", "--sync-dir", str(target)]), \
++             patch.object(G, "find_adb", return_value="adb"), patch.object(G, "list_devices", return_value=[self.dev["serial"]]), \
++             patch.object(G, "grab_fingerprint", return_value=self.dev.copy()), \
++             patch.object(G, "fetch_profile", return_value=({"userName": "alice"}, "bound-token")), \
++             redirect_stdout(StringIO()), redirect_stderr(StringIO()):
++            self.assertEqual(G.main(), 1)
++        self.assertEqual(path.read_text(encoding="utf-8"), "not json")
++        self.assertEqual(self.store()["accounts"][0]["token"], "bound-token")
++
++    def test_duplicate_bound_identity_is_rejected_without_changing_store(self):
++        duplicate = copy.deepcopy(self.old)
++        self.write_store({"accounts": [self.old, duplicate], "current": "alice"})
++        before = self.store_path.read_bytes()
++        with patch.object(G, "find_adb", return_value="adb"), \
++             patch.object(G, "list_devices", return_value=[self.dev["serial"]]), \
++             patch.object(G, "grab_fingerprint", return_value=self.dev.copy()), \
++             patch.object(G, "fetch_profile", return_value=({"userName": "alice"}, "token")), \
++             redirect_stdout(StringIO()), redirect_stderr(StringIO()):
++            self.assertEqual(G.main(["--bind", "--username", "alice", "--password", "pw", "--no-sync"]), 1)
++        self.assertEqual(self.store_path.read_bytes(), before)
++
++    def test_source_only_device_information_does_not_import_login_dependencies(self):
++        with patch.object(sys, "argv", ["grab_device.py", "--no-login"]), patch.object(G, "find_adb", return_value="adb"), \
++             patch.object(G, "list_devices", return_value=[self.dev["serial"]]), \
++             patch.object(G, "grab_fingerprint", return_value=self.dev.copy()), \
++             patch.dict(sys.modules, {"tools.Login": None, "yun_http": None}), redirect_stdout(StringIO()):
++            self.assertEqual(G.main(), 0)
++
++
++if __name__ == "__main__":
++    unittest.main()
+--- a/README.md
++++ b/README.md
+@@ -135,6 +135,44 @@
+ 需要指定启动用的 Python 时，设置 `CLOUDSPORT_BOOTSTRAP_PY` 为完整的 `python.exe` 路径。
+ ADB 优先从 `ADB` 环境变量、项目 `platform-tools`、Android SDK 目录或 PATH 查找；
+ 人脸模型默认放在项目 `models/retinaface_mv1_0.25.onnx`，也可设置 `CLOUDSPORT_FACE_MODEL`。
++
++### WSL 无线抓取与账户绑定
++
++在 WSL 中使用 Linux `adb`，手机和电脑连接同一网络。首次连接时，打开手机
++「开发者选项 → 无线调试 → 使用配对码配对」，分别记录配对端口和无线调试主页面的连接端口。
++配对与连接流程见 [Android 官方 ADB 文档](https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi)。
++
++```bash
++# 首次配对：脚本会询问配对码；下面两个端口仅为示例，以手机显示为准
++bash 抓取设备.sh --pair 192.168.1.8:37123 --connect 192.168.1.8:39555 --no-login
++
++# 已配对后：读取并展示设备，再询问是否登录并绑定（默认否）
++bash 抓取设备.sh --connect 192.168.1.8:39555
++
++# 明确登录并绑定到指定学号，密码在交互提示中输入
++bash 抓取设备.sh --connect 192.168.1.8:39555 --bind --username 学号
++```
++
++- 不登录时只输出设备字段，不抓 token、不启动手机 App，也不写 `accounts.json` 或 `config.ini`。
++- `--username` / `--password` 本身不会自动授权绑定；非交互运行未指定 `--bind` 时只返回设备信息。
++- 登录成功且服务端返回的学号与输入一致后，才保存该账户的设备。`device_id` 必须读自 App 文件。
++- 同一学号的其他设备、其他用户和当前选中的账户均保留。需要切换运行账户时，仍使用「账户管理」。
++- WSL 下默认将确认绑定的单条记录合并到 `/mnt/d/CloudSport/accounts.json`，不会整份覆盖
++  Windows 账户库，也不会改 Windows 的 `config.ini`。可以用 `--sync-dir /mnt/e/CloudSport`
++  或环境变量 `CLOUDSPORT_WINDOWS_DIR` 指定实际目录，用 `--no-sync` 禁用同步。
++- 多台设备同时连接时，必须用 `--connect` 或 `--serial` 指明目标；`--adb /完整路径/adb`
++  可指定 ADB 程序，`--list` 可查看连接列表。
++
++仅查看设备需要 Python 3.10+ 和 ADB。要在 WSL 登录，另建 Linux 虚拟环境；不要复用或替换
++Windows 的 `.venv`：
++
++```bash
++python3 -m venv .venv-wsl
++.venv-wsl/bin/python -m pip install -r requirements.txt
++```
++
++`抓取设备.sh` 优先使用 `.venv-wsl/bin/python`，环境未创建时使用系统 `python3`。
++Windows 下仍可双击 `抓取设备.bat`，或在命令行附加相同参数。
+ 
+ ### 3.2 config.ini 配置教学
+ 
+--- a/docs/USAGE.md
++++ b/docs/USAGE.md
+@@ -32,6 +32,19 @@
+ 
+ 主业务请求客户端会忽略系统代理并直连（`trust_env=False`）；其他工具按各自传输实现执行。
+ gmssl 固定 3.2.2（3.2.1 缺少本项目使用的 `mode/asn1` 构造参数）。
++
++### WSL 无线抓取
++
++运行 `bash 抓取设备.sh --connect 手机IP:连接端口`，需要首次配对时增加
++`--pair 手机IP:配对端口`。配对码在提示中输入。默认先展示设备信息，再询问是否登录绑定；
++选择否、使用 `--no-login` 或非交互运行未给 `--bind` 时，不写账户或配置。
++明确登录可用 `--bind --username 学号`，密码由提示输入。
++
++WSL 默认把成功验证的绑定记录合并到 `/mnt/d/CloudSport/accounts.json`；
++`--sync-dir` / `CLOUDSPORT_WINDOWS_DIR` 可指定目录，`--no-sync` 可禁用。
++保留其他用户、同用户的其他设备及当前账户选择，`config.ini` 不会被自动改写。
++WSL 登录依赖使用独立 `.venv-wsl`，完整命令见
++[README：WSL 无线抓取与账户绑定](../README.md#wsl-无线抓取与账户绑定)。
+ 
+ ## 2. 配置 `config.ini`
+ 
+--- a/宿州职院-操作说明.md
++++ b/宿州职院-操作说明.md
+@@ -447,36 +447,42 @@
+ 
+ ## 7. 多账户 / 多设备管理（`账户管理.bat` + `抓取设备.bat`）
+ 
+-### 7.1 换手机了：先抓设备指纹
+-
+-**每台手机的 deviceId / 机型 / 系统版本都不一样**，脚本发请求必须用"这台手机"的指纹，
+-否则服务端会认为不是同一设备。所以换手机第一件事：
+-
+-```
+-1. 手机开 USB 调试，插上电脑
+-2. 双击 抓取设备.bat
+-```
+-
+-它会自动做五件事：
+-
+-1. adb 认设备 → 读厂商/型号/系统版本
+-2. **从 App 界面读学号**（「我的」页会显示「学号 STUDENT_ID」）—— 避免把这台手机上的
+-   账号认错人（同一台手机可能登着别人的账号）
+-3. 读 App 自己存的 `.sys_device_id`（**服务端真正认的 deviceId**，64 位 hex）
+-4. 从 logcat 找 token；找不到就用账号密码登录一次补上
+-5. 用这台手机的指纹调 `getStudentInfo` 拿姓名/班级，写进 `accounts.json`
+-
+-**密码规则**：你们学校是**学号后 6 位**，所以登录可以直接：
+-
+-```bash
+-.venv\Scripts\python.exe grab_device.py --username STUDENT_ID --password auto
+-```
+-
+-`--password auto` 会自动取学号后 6 位。
+-
+-> 注意：用它登录会**顶掉手机 App 的会话**，手机上要重新登录一次。这是登录机制决定的，绕不开。
+-
+-其它参数：`--list` 只看连了哪些设备、`--serial xxx` 多设备时指定、`--no-login` 只存指纹不碰账号。
++### 7.1 换手机了：先抓设备指纹，再确认是否绑定
++
++Windows 可以连接 USB 后双击 `抓取设备.bat`。WSL 可以使用无线 ADB：
++
++```bash
++# 已配对的手机；端口以「无线调试」主页面为准
++bash 抓取设备.sh --connect 手机IP:连接端口
++
++# 首次配对时，额外提供「使用配对码配对」页面的端口，配对码由提示输入
++bash 抓取设备.sh --pair 手机IP:配对端口 --connect 手机IP:连接端口
++
++# 只返回设备信息，不登录、不保存、不同步
++bash 抓取设备.sh --connect 手机IP:连接端口 --no-login
++
++# 明确登录并绑定指定学号；密码由提示输入
++bash 抓取设备.sh --connect 手机IP:连接端口 --bind --username 学号
++```
++
++脚本先读取厂商、型号、系统版本、shell 的 Android ID 和 App 文件里的 `device_id`。
++随后询问是否直接登录并绑定，默认选择否。**未同意时不会写入任何账户或当前配置。**
++提供学号/密码参数本身也不代表同意绑定；自动化调用必须明确给 `--bind`。
++
++确认后，脚本使用指定学号及本次设备指纹登录；服务端返回的学号一致才保存。
++以「学号 + App device_id」匹配记录，保留其他学号及同一学号的其他设备。
++不自动切换当前账户，也不改 `config.ini`；需要切换时使用「账户管理」。
++
++WSL 中默认把本次确认的绑定合并到 Windows 的 `/mnt/d/CloudSport/accounts.json`。
++可通过 `--sync-dir` 或 `CLOUDSPORT_WINDOWS_DIR` 指定其他实际目录，`--no-sync` 关闭同步。
++已有 Windows 用户记录和 `current` 不会被工作区旧数据覆盖。
++
++密码仍支持 `--password auto`（取指定学号后六位），不会打印派生密码。
++脚本登录会让对应账号的手机会话失效。登录失败、未验证学号或未读到 App `device_id` 时，
++不写账户。`--list` 查看连接列表，多台手机时必须用 `--serial` 或 `--connect` 指明目标。
++
++仅抓设备无需 Python 业务依赖。WSL 登录需独立 `.venv-wsl`，参见 README 的
++「WSL 无线抓取与账户绑定」；不要复用 Windows 的 `.venv`。
+ 
+ ### 7.2 切换账户
+ 
+--- a/抓取设备.bat
++++ b/抓取设备.bat
+@@ -5,12 +5,13 @@
+ call "%~dp0tools\python_env.bat" core
+ if errorlevel 1 goto env_failed
+ echo ============================================
+-echo   抓取已连接手机的设备指纹 + 云运动账户
++echo   读取设备信息；确认登录后才绑定账户
+ echo ============================================
+-echo 提示：如果抓不到 token，退出后运行下面这条补：
+-echo    .venv\Scripts\python.exe grab_device.py --username 学号 --password 密码
++echo 默认先展示设备信息；选择不登录时不会写入账户或当前配置。
++echo 无线连接可用：抓取设备.bat --connect 手机IP:连接端口
++echo 明确登录并绑定：抓取设备.bat --bind --username 学号
+ echo.
+-"%CLOUDSPORT_PYTHON%" grab_device.py
++"%CLOUDSPORT_PYTHON%" grab_device.py %*
+ pause
+ 
+ exit /b
+--- /dev/null
++++ b/抓取设备.sh
+@@ -0,0 +1,8 @@
++#!/usr/bin/env bash
++set -eu
++CS_CAPTURE_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
++cd -- "$CS_CAPTURE_ROOT"
++if [[ -x "$CS_CAPTURE_ROOT/.venv-wsl/bin/python" ]]; then
++    exec "$CS_CAPTURE_ROOT/.venv-wsl/bin/python" "$CS_CAPTURE_ROOT/grab_device.py" "$@"
++fi
++exec python3 "$CS_CAPTURE_ROOT/grab_device.py" "$@"
+--- a/.gitignore
++++ b/.gitignore
+@@ -11,3 +11,5 @@
+ config.ini.bak*
+ 
+ .venv.backup-*/
++
++.venv-wsl/

@@ -1,0 +1,12 @@
+{
+ "coordinate_system": "GCJ-02",
+ "source_json": "../../tasks_else/tasklist_long_2550.json",
+ "distance_m": 2500,
+ "pace_min_km": 8.9,
+ "cadence_spm": 172,
+ "sample_seconds": 2,
+ "seed": "auto",
+ "length_offset_pct": 0.02,
+ "pace_offset_pct": 0.03,
+ "cadence_offset_pct": 0.03
+}

@@ -1,0 +1,14 @@
+{
+  "name": "cloudsport-webui",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local Tailwind build for the CloudSport WebUI",
+  "scripts": {
+    "build:css": "tailwindcss -i ./web_ui/styles.css -o ./web_ui/app.css --minify",
+    "watch:css": "tailwindcss -i ./web_ui/styles.css -o ./web_ui/app.css --watch"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "4.3.5",
+    "tailwindcss": "4.3.5"
+  }
+}

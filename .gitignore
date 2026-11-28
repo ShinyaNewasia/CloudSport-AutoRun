@@ -1,0 +1,53 @@
+__pycache__
+.pytest_cache/
+.venv/
+work_dir/
+t.py
+cfg_my.ini
+t.ipynb
+show.json
+_run/
+accounts.json
+config.ini.bak*
+
+.venv.backup-*/
+
+.venv-wsl/
+
+# Local archived logs, credentials and historical backups
+archive/
+
+# Machine-local settings and scratch files
+config.ini
+accounts.json.*
+.sync-backups/
+.idea/
+_tmp/
+
+# CSS build dependencies (compiled web_ui/app.css is committed)
+node_modules/
+
+# ---- 本地运行日志（含账号、成绩、token 片段，禁止提交）----
+run_log*.txt
+applog*.txt
+*.log
+*.log.*
+
+# ---- 个人配置与账户数据 ----
+config.ini
+config.ini.bak*
+accounts.json
+accounts.json.*
+*.bak-*
+*.dshpurge.bak
+
+# ---- 含真实姓名/学号/recordId 的个人文档 ----
+宿州职院-操作说明.md
+docs/宿州职院-操作说明.md
+
+# ---- 运行期产物 ----
+_run/
+work_dir/
+_tmp/
+.sync-backups/
+archive/

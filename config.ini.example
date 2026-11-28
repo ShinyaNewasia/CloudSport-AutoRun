@@ -1,0 +1,51 @@
+# 云运动脚本配置模板
+# 复制为 config.ini 后填入你自己的信息；config.ini 已被 .gitignore 排除，不会提交。
+
+[Yun]
+yun_host = https://sports.yzhiee.com:8085
+# 学校服务端地址 / school_id 用 tools/getUrl_Id.py 查询后填入
+school_host = https://sports.aiyyd.com:8000
+school_login_url = appLogin
+school_id = 0
+school_name = YOUR_SCHOOL_NAME
+app_edition = 3.6.7
+platform = android
+# 以下为公共协议密钥，与仓库基线一致，勿改
+publickey = BDdKFsuBf51UObke1pEgfER17biBg/5r8slqE4s8oOa8lVesWgIUxsRc+AmZ72GcuJ56f7avnyJe3CJY4n00LU4=
+privatekey = P3s0+rMuY4Nt5cUWuOCjMhDzVNdom+W0RvdV6ngM+/E=
+cipherkeyencrypted = BGfbsG9EkXz5KeCva8E0MisBeS6bhBEDId3VXeIuBoiBMZU0Mosv7PqKsvqxZ3PjkUlsjzh09Se629SWW45XP4TIUeXoLpYzgk5fAMbg0VNVnXuLH9xVzdHAeM+1qJrgvwwkwio85/DnrP1aArvVQrw3N4xd5tugqQ==
+cipherkey = JXhWGZjmhhXN+nt8nLpNxA==
+md5key = pie0hDSfMRINRXc7s1UIXfkE
+
+[User]
+# 登录后自动写入；也可手工抓包填写。全部留空表示待登录。
+token =
+device_id =
+uuid =
+device_name =
+sys_edition =
+sys_version =
+android_id =
+serial =
+brand =
+model =
+utc =
+sign =
+map_key =
+
+[Run]
+exclude_points = []
+min_distance = 2.5
+allow_overflow_distance = 0.1
+single_mileage_min_offset = 0.0
+single_mileage_max_offset = -0.5
+cadence_min_offset = 30
+cadence_max_offset = -150
+split_count = 10
+min_consume = 4.50
+max_consume = 5.50
+strides = 0.8
+
+[Login]
+username =
+password =

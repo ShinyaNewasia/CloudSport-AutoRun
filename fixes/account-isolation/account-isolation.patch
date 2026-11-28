@@ -1,0 +1,604 @@
+--- a/accounts.py
++++ b/accounts.py
+@@ -27,7 +27,31 @@
+ CONF_FILE = os.path.join(BASE, "config.ini")
+ 
+ FIELDS = ["username", "name", "password", "token", "device_id",
+-          "device_name", "sys_edition", "uuid", "last_used"]
++          "device_name", "sys_edition", "sys_version", "uuid", "last_used"]
++
++USER_FIELDS = ("token", "device_id", "device_name", "sys_edition", "sys_version",
++               "uuid", "android_id", "serial", "brand", "model")
++
++
++def write_account_conf(c, item):
++    """Replace the entire account/device identity, including absent fields."""
++    for section in ("Login", "User"):
++        if section not in c:
++            c.add_section(section)
++    for field in USER_FIELDS:
++        value = item.get(field) or ""
++        if field == "sys_version":
++            value = value or item.get("sys_edition") or ""
++        c.set("User", field, str(value).strip())
++    for field in ("username", "password"):
++        c.set("Login", field, (item.get(field) or "").strip())
++
++
++def find_device(d, username, device_id):
++    matches = [a for a in d["accounts"]
++               if a.get("username") == username
++               and (a.get("device_id") or "") == device_id]
++    return matches[0] if len(matches) == 1 else None
+ 
+ 
+ # ---------------- 数据读写 ----------------
+@@ -96,17 +120,14 @@
+     """accounts.json 里没有、但 config.ini 里填了的账户，自动收进来。"""
+     c = read_conf()
+     u = (c.get("Login", "username", fallback="") or "").strip()
+-    if not u or find(d, u):
++    if not u or find_device(d, u, c.get("User", "device_id", fallback="")):
+         return False
+     d["accounts"].append({
+         "username": u,
+         "name": "",
+         "password": (c.get("Login", "password", fallback="") or "").strip(),
+-        "token": (c.get("User", "token", fallback="") or "").strip(),
+-        "device_id": (c.get("User", "device_id", fallback="") or "").strip(),
+-        "device_name": (c.get("User", "device_name", fallback="") or "").strip(),
+-        "sys_edition": (c.get("User", "sys_edition", fallback="") or "").strip(),
+-        "uuid": (c.get("User", "uuid", fallback="") or "").strip(),
++        **{f: (c.get("User", f, fallback="") or "").strip()
++           for f in USER_FIELDS},
+         "last_used": "",
+     })
+     d["current"] = u
+@@ -123,50 +144,32 @@
+     c = read_conf()
+     u = (c.get("Login", "username", fallback="") or "").strip()
+     dev = (c.get("User", "device_id", fallback="") or "").strip()
+-    item = None
+-    for a in d["accounts"]:
+-        if a.get("username") == u and (not dev or a.get("device_id") == dev):
+-            item = a
+-            break
+-    if item is None and u:
+-        item = find(d, u)
++    item = find_device(d, u, dev)
+     if item is None:
+         return
+-    # 设备指纹对不上的条目，只同步登录字段，绝不覆盖它的设备信息
+-    same_device = (not item.get("device_id")) or (item.get("device_id") == dev)
+-    fields = [("password", "Login"), ("token", "User"), ("uuid", "User")]
+-    if same_device:
+-        fields += [("device_id", "User"), ("device_name", "User"),
+-                   ("sys_edition", "User")]
+-    for k, sec in fields:
+-        v = (c.get(sec, k, fallback="") or "").strip()
+-        if v:
+-            item[k] = v
+-    save_store(d)
+-
+-
+-def apply_account(d, username, serial=None):
++    item["password"] = c.get("Login", "password", fallback="").strip()
++    for field in USER_FIELDS:
++        if field in ("android_id", "serial", "brand", "model") and not c.has_option("User", field):
++            continue
++        item[field] = c.get("User", field, fallback="").strip()
++    item["sys_version"] = item["sys_version"] or item.get("sys_edition", "")
++    save_store(d)
++
++
++def apply_account(d, username, serial=None, device_id=None):
+     """把某个账户写进 config.ini。同一账号有多台手机时用 serial 指定是哪台。"""
+-    item = None
+-    for a in d["accounts"]:
+-        if a.get("username") == username and (serial is None or a.get("serial") == serial):
+-            item = a
+-            break
++    matches = [a for a in d["accounts"] if a.get("username") == username
++               and (serial is None or a.get("serial") == serial)
++               and (device_id is None or a.get("device_id") == device_id)]
++    if len(matches) > 1:
++        print("[!] 同一学号有多台设备，请在账户菜单中选择具体设备")
++        return False
++    item = matches[0] if matches else None
+     if item is None:
+         print(f"[!] 没有学号为 {username}" + (f" / 设备 {serial}" if serial else "") + " 的账户")
+         return False
+     c = read_conf()
+-    if "Login" not in c:
+-        c.add_section("Login")
+-    if "User" not in c:
+-        c.add_section("User")
+-    c.set("Login", "username", item.get("username", ""))
+-    c.set("Login", "password", item.get("password", "") or "")
+-    c.set("User", "token", item.get("token", "") or "")
+-    c.set("User", "device_id", item.get("device_id", "") or "")
+-    c.set("User", "device_name", item.get("device_name", "") or "")
+-    c.set("User", "sys_edition", item.get("sys_edition", "") or "")
+-    c.set("User", "uuid", item.get("uuid", "") or "")
++    write_account_conf(c, item)
+     write_conf(c)
+     d["current"] = username
+     item["last_used"] = now()
+@@ -191,7 +194,7 @@
+     """
+     c = read_conf()
+     cur = (c.get("Login", "username", fallback="") or "").strip()
+-    item = find(d, cur) if cur else None
++    item = find_device(d, cur, c.get("User", "device_id", fallback="")) if cur else None
+     if item is None:
+         if not quiet:
+             print("[!] config.ini 里没有账户，先切换/添加一个")
+@@ -205,6 +208,9 @@
+         M.set_args(CONF_FILE)
+         client = M.default_client()
+         obj = client.post_json("/login/getStudentInfo", "", raise_on_business_code=True)
++        actual_user = (obj.get("data") or {}).get("userName")
++        if actual_user and actual_user != cur:
++            raise ValueError("返回的学号与当前账户不一致")
+     except Exception as e:
+         if not quiet:
+             print(f"[!] 查询姓名失败：{type(e).__name__}: {e}")
+@@ -234,15 +240,7 @@
+     指纹去查自己的 token 会直接 401（这也正是「同设备多学号」会被看出来的原因）。
+     """
+     c = read_conf()
+-    if "User" not in c:
+-        c.add_section("User")
+-    if "Login" not in c:
+-        c.add_section("Login")
+-    c.set("User", "token", (item.get("token") or "").strip())
+-    for f in ("device_id", "device_name", "sys_edition", "uuid"):
+-        c.set("User", f, (item.get(f) or "").strip())
+-    c.set("Login", "username", (item.get("username") or "").strip())
+-    c.set("Login", "password", (item.get("password") or "").strip())
++    write_account_conf(c, item)
+     buf = io.StringIO()
+     c.write(buf)
+     return buf.getvalue()
+@@ -275,6 +273,9 @@
+             M.set_args(path)
+             obj = M.default_client().post_json("/login/getStudentInfo", "",
+                                                raise_on_business_code=True)
++            actual_user = (obj.get("data") or {}).get("userName")
++            if actual_user and actual_user != u:
++                raise ValueError("返回的学号与目标账户不一致")
+         except Exception as e:                      # noqa: BLE001
+             code = getattr(e, "code", None)
+             need_login.append((item, f"token 失效（code={code}）" if code else
+@@ -396,7 +397,7 @@
+     password = ask("密码（留空则下次运行时再输入）：")
+     d["accounts"].append({
+         "username": username, "name": name, "password": password,
+-        "token": "", "device_id": "", "device_name": "", "sys_edition": "",
++        "token": "", "device_id": "", "device_name": "", "sys_edition": "", "sys_version": "",
+         "uuid": "", "last_used": "",
+     })
+     save_store(d)
+@@ -451,7 +452,7 @@
+     # 先把当前 config 的最新 token 存回旧账户，避免丢
+     sync_from_conf(d)
+     picked = accounts[int(idx) - 1]
+-    if apply_account(d, picked["username"], picked.get("serial")):
++    if apply_account(d, picked["username"], picked.get("serial"), picked.get("device_id")):
+         item = picked
+         if item and not item.get("name") and (item.get("token") or "").strip():
+             print("[提示] 正在从服务端补一下姓名…")
+--- a/grab_device.py
++++ b/grab_device.py
+@@ -307,22 +307,24 @@
+         print("      想连账号一起抓：加 --username 学号 --password 密码")
+ 
+     store = load_store()
+-    username = (data or {}).get("userName") or ui_user or ""
++    username = (data or {}).get("userName") or a.username or ui_user or ""
+     # 一台手机一条记录：优先按 serial 认（同一账号也可能有多台手机），
+     # 其次按 deviceId，最后才按学号找"没绑过设备"的空条目。
+     target = None
+     for acc in store["accounts"]:
+-        if acc.get("serial") == serial:
++        if acc.get("username", "") == username and acc.get("serial") == serial:
+             target = acc
+             break
+     if target is None:
+         for acc in store["accounts"]:
+-            if dev["device_id"] and acc.get("device_id") == dev["device_id"]:
++            if (acc.get("username", "") == username and dev["device_id"]
++                    and acc.get("device_id") == dev["device_id"]):
+                 target = acc
+                 break
+     if target is None and username:
+         for acc in store["accounts"]:
+-            if acc.get("username") == username and not acc.get("serial"):
++            if (acc.get("username") == username and not acc.get("serial")
++                    and not acc.get("device_id")):
+                 target = acc
+                 break
+ 
+@@ -331,10 +333,14 @@
+                   "uuid": "", "last_used": ""}
+         store["accounts"].append(target)
+ 
++    if dev["device_id"] and target.get("device_id") != dev["device_id"]:
++        target["token"] = ""
++        target["uuid"] = ""
+     target.update({
+         "device_id": dev["device_id"] or target.get("device_id", ""),
+         "device_name": dev["device_name"],
+         "sys_edition": dev["sys_edition"],
++        "sys_version": dev["sys_edition"],
+         "android_id": dev["android_id"],
+         "serial": serial,
+         "model": dev["model"],
+@@ -365,6 +371,7 @@
+             c.set("User", "device_id", dev["device_id"])
+             c.set("User", "device_name", dev["device_name"])
+             c.set("User", "sys_edition", dev["sys_edition"])
++            c.set("User", "sys_version", dev["sys_edition"])
+             with open(CONF_FILE, "w", encoding="utf-8") as f:
+                 c.write(f)
+             print("[已同步] config.ini 的 token / 设备指纹已更新为本次抓到的值")
+--- a/main.py
++++ b/main.py
+@@ -105,7 +105,7 @@
+ 
+ _CONF = configparser.ConfigParser()  # set_args 加载后的配置快照
+ _CONF_PATH = None                    # 实际使用的配置文件路径（自动重登要回写 token）
+-_LOGIN_TRIED = False                 # 自动重登在本进程内最多尝试一次
++_LOGIN_TRIED = False                 # 当前加载的配置最多自动重登一次
+ _CLIENT: YunClient | None = None     # set_args 构建的统一客户端（构造不发网络）
+ _SM2_BOX: SM2Box | None = None
+ 
+@@ -129,7 +129,7 @@
+     global min_distance, allow_overflow_distance, single_mileage_min_offset, single_mileage_max_offset
+     global cadence_min_offset, cadence_max_offset, split_count, exclude_points, min_consume, max_consume
+     global strides, PUBLIC_KEY, PRIVATE_KEY, md5key, platform
+-    global _CONF, _CLIENT, _SM2_BOX, sm2_crypt, _CONF_PATH
++    global _CONF, _CLIENT, _SM2_BOX, sm2_crypt, _CONF_PATH, _LOGIN_TRIED
+ 
+     resolved = resolve_cli_path(conf_path)
+     if not os.path.exists(resolved):
+@@ -139,6 +139,7 @@
+     conf.read(resolved, encoding="utf-8")
+     _CONF = conf
+     _CONF_PATH = resolved
++    _LOGIN_TRIED = False
+ 
+     # 学校、keys和版本信息
+     my_host = conf.get("Yun", "school_host")  # 学校的host
+@@ -363,7 +364,7 @@
+     阶段发现的新学校地址（Login 无条件写回 school_host，这里以实际配置文件为准
+     重读），否则“登录后首个请求”仍会携带空 token 和旧 base_url。
+     """
+-    global my_token, my_device_id, my_device_name, my_uuid, my_sys_edition
++    global my_token, my_device_id, my_device_name, my_uuid, my_sys_edition, my_sys_version
+     global my_host, _CLIENT
+     my_token = token
+     my_device_id = device_id
+@@ -382,6 +383,7 @@
+         new_host = my_host or ""
+         sys_version = sys_edition
+ 
++    my_sys_version = sys_version
+     if _CLIENT is None:
+         _CLIENT = default_client()
+     from dataclasses import replace as _dc_replace
+--- a/tools/multi_run.py
++++ b/tools/multi_run.py
+@@ -26,6 +26,7 @@
+ import subprocess
+ import sys
+ import time
++import tempfile
+ 
+ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ sys.path.insert(0, BASE)
+@@ -33,7 +34,7 @@
+ import accounts as A          # noqa: E402  复用账户存储（同一份 accounts.json）
+ 
+ BASE_CONF = os.path.join(BASE, "config.ini")
+-USER_FIELDS = ("token", "device_id", "device_name", "sys_edition", "uuid")
++USER_FIELDS = A.USER_FIELDS
+ 
+ 
+ def mask(s, keep=4):
+@@ -59,11 +60,15 @@
+     """返回可跑账户 + 跳过原因。没密码也不排除：token 有效就能跑，过期时靠自动重登。"""
+     ok, skipped = [], []
+     seen_dev = {}
++    seen_user = set()
+     for a in accs:
+         u = (a.get("username") or "").strip()
+         if not u:
+             skipped.append((a, "没有学号"))
+             continue
++        if u in seen_user:
++            skipped.append((a, "同一学号每批只运行一台设备，避免配置和记录冲突"))
++            continue
+         dev = (a.get("device_id") or "").strip()
+         if not dev:
+             skipped.append((a, "没有 device_id（先跑一次 抓取设备.bat）"))
+@@ -77,6 +82,7 @@
+             skipped.append((a, f"device_id 与 {seen_dev[dev]} 相同（同设备多学号，最容易被判代跑）"))
+             continue
+         seen_dev.setdefault(dev, u)
++        seen_user.add(u)
+         ok.append(a)
+     return ok, skipped
+ 
+@@ -86,15 +92,7 @@
+     c = configparser.ConfigParser()
+     if not c.read(BASE_CONF, encoding="utf-8"):
+         raise SystemExit(f"[!] 读不到基础配置 {BASE_CONF}")
+-    if "User" not in c:
+-        c.add_section("User")
+-    if "Login" not in c:
+-        c.add_section("Login")
+-    c.set("User", "token", (acc.get("token") or "").strip())
+-    for f in USER_FIELDS[1:]:
+-        c.set("User", f, (acc.get(f) or "").strip())
+-    c.set("Login", "username", (acc.get("username") or "").strip())
+-    c.set("Login", "password", (acc.get("password") or "").strip())
++    A.write_account_conf(c, acc)
+     with open(out_path, "w", encoding="utf-8") as f:
+         c.write(f)
+ 
+@@ -105,18 +103,23 @@
+         c = configparser.ConfigParser()
+         if not c.read(ini_path, encoding="utf-8"):
+             return
++        if c.get("Login", "username", fallback="") != acc.get("username"):
++            return
++        if c.get("User", "device_id", fallback="") != acc.get("device_id"):
++            return
+         store = A.load_store()
+-        hit = False
+-        for a in store.get("accounts", []):
+-            if a.get("username") == acc.get("username"):
+-                for f in USER_FIELDS:
+-                    v = (c.get("User", f, fallback="") or "").strip()
+-                    if v:
+-                        a[f] = v
+-                a["last_used"] = A.now()
+-                hit = True
+-        if hit:
+-            A.save_store(store)
++        matches = [a for a in store.get("accounts", [])
++                   if a.get("username") == acc.get("username")
++                   and a.get("device_id") == acc.get("device_id")
++                   and (not acc.get("serial") or a.get("serial") == acc.get("serial"))]
++        if len(matches) != 1:
++            return
++        target = matches[0]
++        for field in USER_FIELDS:
++            target[field] = c.get("User", field, fallback="").strip()
++        target["sys_version"] = target["sys_version"] or target.get("sys_edition", "")
++        target["last_used"] = A.now()
++        A.save_store(store)
+     except Exception as exc:                       # noqa: BLE001
+         print(f"[同步] {acc.get('username')} 回写 accounts.json 失败（不影响本次结果）：{exc}")
+ 
+@@ -172,8 +175,9 @@
+         tracks = assign_tracks(ok, args.task_dir)
+ 
+     stamp = time.strftime("%Y%m%d-%H%M%S")
+-    run_dir = os.path.join(BASE, "_run", stamp)
+-    os.makedirs(run_dir, exist_ok=True)
++    run_root = os.path.join(BASE, "_run")
++    os.makedirs(run_root, exist_ok=True)
++    run_dir = tempfile.mkdtemp(prefix=stamp + "-", dir=run_root)
+     print(f"\n并发 {args.concurrency} · 错开 {args.stagger}s · 共 {len(ok)} 个账户 · 产出 {run_dir}")
+     if route_cfg:
+         print(f"轨迹来源：随机合成（{os.path.basename(route_cfg)}，每次 seed 不同）")
+--- /dev/null
++++ b/tests/test_account_isolation.py
+@@ -0,0 +1,205 @@
++"""Offline regressions for account/device configuration and upload job isolation."""
++import ast
++import configparser
++import copy
++import io
++import json
++from pathlib import Path
++import sys
++import tempfile
++import types
++import unittest
++from contextlib import redirect_stdout
++from unittest.mock import patch
++
++ROOT = Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(ROOT))
++import accounts as A
++import grab_device as G
++from tools import multi_run as B
++
++
++class AccountIsolationTests(unittest.TestCase):
++    def setUp(self):
++        self.temp = tempfile.TemporaryDirectory()
++        self.addCleanup(self.temp.cleanup)
++        self.root = Path(self.temp.name)
++        self.conf_path = self.root / 'config.ini'
++        self.store_path = self.root / 'accounts.json'
++        for name, value in [(A, 'CONF_FILE'), (B, 'BASE_CONF'), (G, 'CONF_FILE')]:
++            p = patch.object(name, value, str(self.conf_path))
++            p.start(); self.addCleanup(p.stop)
++        for module in (A, G):
++            p = patch.object(module, 'ACC_FILE', str(self.store_path))
++            p.start(); self.addCleanup(p.stop)
++        self.first = dict(username='alice', password='alice-pass', token='alice-token',
++                          device_id='alice-device', device_name='AlicePhone',
++                          sys_edition='16', sys_version='16', uuid='alice-uuid',
++                          serial='alice-serial', android_id='alice-android')
++        self.second = dict(username='bob', password='bob-pass', token='bob-token',
++                           device_id='bob-device', device_name='BobPhone', sys_edition='13')
++        self.c = configparser.ConfigParser()
++        self.c['Yun'] = {'school_host': 'https://school.invalid'}
++        self.c['Run'] = {'setting': 'preserved'}
++        A.write_account_conf(self.c, self.first)
++        self.write_conf(self.c)
++        self.store = {'accounts': [self.first.copy(), self.second.copy()], 'current': 'alice'}
++        A.save_store(self.store)
++
++    def write_conf(self, c):
++        with self.conf_path.open('w') as f:
++            c.write(f)
++
++    def test_switch_replaces_all_identity_fields_and_clears_missing_values(self):
++        with redirect_stdout(io.StringIO()):
++            self.assertTrue(A.apply_account(self.store, 'bob'))
++        c = A.read_conf()
++        self.assertEqual(c['Login']['username'], 'bob')
++        self.assertEqual(c['Login']['password'], 'bob-pass')
++        self.assertEqual(c['User']['token'], 'bob-token')
++        self.assertEqual(c['User']['device_id'], 'bob-device')
++        self.assertEqual(c['User']['sys_version'], '13')
++        for key in ['uuid', 'serial', 'android_id']:
++            self.assertEqual(c['User'][key], '')
++        self.assertEqual(c['Run']['setting'], 'preserved')
++
++    def test_account_config_and_batch_config_do_not_inherit_first_device(self):
++        for item in (self.first, self.second):
++            c = configparser.ConfigParser()
++            c.read_string(A._conf_text_for(item))
++            path = self.root / (item['username'] + '.ini')
++            B.build_conf(item, path)
++            batch = configparser.ConfigParser(); batch.read(path)
++            self.assertEqual(dict(c['User']), dict(batch['User']))
++            self.assertEqual(c['User']['device_id'], item['device_id'])
++            self.assertEqual(c['User']['token'], item['token'])
++            self.assertEqual(c['User']['sys_version'], item['sys_edition'])
++
++    def test_sync_updates_only_matching_user_and_device(self):
++        sibling = dict(self.first, device_id='other-device', serial='other-serial', token='other-token')
++        self.store['accounts'].insert(0, sibling)
++        unchanged = copy.deepcopy(sibling)
++        self.c['User']['token'] = 'refreshed-alice'
++        self.write_conf(self.c)
++        A.sync_from_conf(self.store)
++        self.assertEqual(self.store['accounts'][0], unchanged)
++        self.assertEqual(self.store['accounts'][1]['token'], 'refreshed-alice')
++        self.assertEqual(self.store['accounts'][2], self.second)
++
++    def test_sync_does_not_fall_back_to_same_username_other_device(self):
++        before = copy.deepcopy(self.store)
++        self.c['User']['device_id'] = 'unknown-device'
++        self.c['User']['token'] = 'wrong-device-token'
++        self.write_conf(self.c)
++        A.sync_from_conf(self.store)
++        self.assertEqual(self.store, before)
++
++    def test_batch_sync_back_does_not_overwrite_sibling_device(self):
++        sibling = dict(self.first, device_id='other-device', token='other-token')
++        self.store['accounts'].append(sibling)
++        A.save_store(self.store)
++        self.c['User']['token'] = 'batch-new-token'
++        self.write_conf(self.c)
++        B.sync_back(self.first, self.conf_path)
++        saved = A.load_store()['accounts']
++        self.assertEqual(saved[0]['token'], 'batch-new-token')
++        self.assertEqual(saved[1], self.second)
++        self.assertEqual(saved[2], sibling)
++
++    def test_batch_sync_back_rejects_wrong_config_identity(self):
++        self.c['Login']['username'] = 'bob'
++        self.write_conf(self.c)
++        B.sync_back(self.first, self.conf_path)
++        self.assertEqual(A.load_store(), self.store)
++
++    def test_duplicate_user_cannot_share_job_paths(self):
++        sibling = dict(self.first, device_id='other-device')
++        ok, skipped = B.check_accounts([self.first, sibling, self.second])
++        self.assertEqual([a['username'] for a in ok], ['alice', 'bob'])
++        self.assertEqual(len(skipped), 1)
++        with redirect_stdout(io.StringIO()):
++            self.assertFalse(A.apply_account({'accounts': [self.first, sibling]}, 'alice'))
++
++    def test_import_preserves_second_device_under_same_username(self):
++        self.c['User']['device_id'] = 'new-alice-device'
++        self.c['User']['sys_version'] = '15'
++        self.write_conf(self.c)
++        self.assertTrue(A.import_from_conf(self.store))
++        self.assertEqual(len(self.store['accounts']), 3)
++        self.assertEqual(self.store['accounts'][-1]['sys_version'], '15')
++        self.assertFalse(A.import_from_conf(self.store))
++
++    def test_capture_same_phone_new_user_does_not_replace_old_users_credentials(self):
++        dev = dict(serial='alice-serial', device_id='alice-device', device_name='Phone',
++                   brand='Xiaomi', model='Phone', sys_edition='16', android_id='android')
++        fake_main = types.SimpleNamespace(
++            set_args=lambda path: None,
++            default_client=lambda: types.SimpleNamespace(post_json=lambda *a, **k:
++                {'data': {'userName': 'bob', 'realName': 'Bob'}}))
++        with patch.object(sys, 'argv', ['grab_device.py']), \
++             patch.object(G, 'find_adb', return_value='adb'), \
++             patch.object(G, 'list_devices', return_value=['alice-serial']), \
++             patch.object(G, 'grab_fingerprint', return_value=dev), \
++             patch.object(G, 'grab_username_from_ui', return_value='bob'), \
++             patch.object(G, 'grab_token_from_logcat', return_value='new-bob-token'), \
++             patch.dict(sys.modules, {'main': fake_main}), redirect_stdout(io.StringIO()):
++            self.assertEqual(G.main(), 0)
++        saved = A.load_store()['accounts']
++        self.assertEqual(saved[0], self.first)
++        self.assertEqual(saved[1], self.second)
++        bob = next(a for a in saved if a['username'] == 'bob' and a['device_id'] == dev['device_id'])
++        self.assertEqual(bob['token'], 'new-bob-token')
++        self.assertEqual(bob['sys_version'], '16')
++
++    def test_capture_new_device_invalidates_old_session_when_no_token_obtained(self):
++        dev = dict(serial='alice-serial', device_id='new-device', device_name='Phone',
++                   brand='Xiaomi', model='Phone', sys_edition='16', android_id='android')
++        with patch.object(sys, 'argv', ['grab_device.py', '--no-login']), \
++             patch.object(G, 'find_adb', return_value='adb'), \
++             patch.object(G, 'list_devices', return_value=['alice-serial']), \
++             patch.object(G, 'grab_fingerprint', return_value=dev), \
++             patch.object(G, 'grab_username_from_ui', return_value='alice'), \
++             redirect_stdout(io.StringIO()):
++            self.assertEqual(G.main(), 0)
++        alice = A.load_store()['accounts'][0]
++        self.assertEqual(alice['device_id'], 'new-device')
++        self.assertEqual(alice['token'], '')
++        self.assertEqual(alice['uuid'], '')
++
++    def test_refresh_metadata_uses_current_device_and_rejects_wrong_user(self):
++        sibling = dict(self.first, device_id='other-device', name='Sibling')
++        self.store['accounts'].insert(0, sibling)
++        before = copy.deepcopy(self.store)
++        fake = types.SimpleNamespace(set_args=lambda path: None,
++            default_client=lambda: types.SimpleNamespace(post_json=lambda *a, **k:
++                {'data': {'userName': 'bob', 'realName': 'WrongName'}}))
++        with patch.dict(sys.modules, {'main': fake}):
++            self.assertFalse(A.refresh_current_meta(self.store, quiet=True))
++        self.assertEqual(self.store, before)
++
++    def test_login_result_updates_body_and_header_version_together(self):
++        # Exercise the production function without importing unavailable crypto packages.
++        from dataclasses import dataclass
++        @dataclass
++        class Profile:
++            token: str = ''
++            device_id: str = ''
++            device_name: str = ''
++            uuid: str = ''
++            sys_version: str = '16'
++        tree = ast.parse((ROOT / 'main.py').read_text())
++        functions = [n for n in tree.body if isinstance(n, ast.FunctionDef)
++                     and n.name in ('apply_login_result', '_sys_edition_field')]
++        client = types.SimpleNamespace(profile=Profile())
++        namespace = dict(configparser=configparser, my_sys_version='16', my_sys_edition='16',
++                         my_host='old-school', _CLIENT=client)
++        exec(compile(ast.Module(body=functions, type_ignores=[]), str(ROOT / 'main.py'), 'exec'), namespace)
++        self.c['User']['sys_version'] = '13'; self.c['User']['sys_edition'] = '13'
++        self.write_conf(self.c)
++        namespace['apply_login_result']('bob-token', 'bob-device', 'BobPhone', '', '13', str(self.conf_path))
++        self.assertEqual(client.profile.sys_version, '13')
++        self.assertEqual(namespace['_sys_edition_field'](), 'Android_13')
++
++
++if __name__ == '__main__':
++    unittest.main()

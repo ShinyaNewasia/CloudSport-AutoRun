@@ -1,0 +1,18 @@
+{
+ "coordinate_system": "GCJ-02",
+ "source_json": "../../tasks_else/tasklist_fused_1.json",
+ "distance_m": 2100,
+ "pace_min_km": 7.9,
+ "cadence_spm": 174,
+ "sample_seconds": 2,
+ "seed": "auto",
+ "length_offset_pct": 0.02,
+ "pace_offset_pct": 0.03,
+ "cadence_offset_pct": 0.03,
+ "deform_profile": {
+  "spacing_m": 5.0,
+  "lane_sigma_m": 2.2,
+  "jump_sigma_m": 1.6,
+  "length_gain_pct": 0.03
+ }
+}

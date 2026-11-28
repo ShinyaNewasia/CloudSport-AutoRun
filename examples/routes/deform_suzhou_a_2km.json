@@ -1,0 +1,12 @@
+{
+ "coordinate_system": "GCJ-02",
+ "source_json": "../../tasks_else/tasklist_suzhou_3.json",
+ "distance_m": 2000,
+ "pace_min_km": 8.2,
+ "cadence_spm": 168,
+ "sample_seconds": 2,
+ "seed": "auto",
+ "length_offset_pct": 0.02,
+ "pace_offset_pct": 0.03,
+ "cadence_offset_pct": 0.03
+}

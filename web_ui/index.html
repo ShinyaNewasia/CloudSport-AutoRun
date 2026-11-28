@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta id="colorSchemeMeta" name="color-scheme" content="dark light">
+  <title>云运动 · 本地工作台</title>
+  <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/refresh.js" defer></script>
+  <script src="/static/app.js" defer></script>
+  <script src="/static/history-accounts.js" defer></script>
+  <script src="/static/dashboard.js" defer></script>
+</head>
+<body class="min-h-screen bg-slate-50 font-sans text-sm text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100">
+<a class="skip-link" href="#mainContent">跳至工作区</a>
+<div class="app-shell min-h-screen md:grid md:grid-cols-[15rem_minmax(0,1fr)]">
+  <aside class="sidebar border-b border-slate-200 bg-white px-4 pt-5 pb-3 dark:border-slate-800 dark:bg-slate-950 md:sticky md:top-0 md:h-screen md:border-r md:border-b-0 md:p-5" aria-label="工作台侧边导航">
+    <a class="brand flex items-center gap-3 px-2 pb-6 no-underline md:pb-8" href="#overview" aria-label="云运动 · 返回总览">
+      <span class="brand-mark inline-flex size-10 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400" aria-hidden="true"><svg viewBox="0 0 40 40" fill="none"><path d="M13 30C2 30 2 10 13 10H27C38 10 38 30 27 30H13Z" stroke="currentColor" stroke-width="2"/><path d="M13 24C9 24 9 16 13 16H27C31 16 31 24 27 24H13Z" stroke="currentColor" stroke-width="2"/><path d="M20 8V32" stroke="currentColor" stroke-width="2"/></svg></span>
+      <span><span class="brand-title block text-lg font-semibold tracking-tight text-slate-900 dark:text-white">云运动</span><span class="brand-caption mt-0.5 block text-xs text-slate-500 dark:text-slate-400">本地运动工作台</span></span>
+    </a>
+    <div class="nav-caption mb-3 hidden px-3 text-xs font-medium text-slate-500 md:block dark:text-slate-400">工作区</div>
+    <nav class="grid grid-cols-3 gap-1 md:flex md:flex-col md:gap-1" id="tabs" role="tablist" aria-label="工作区" aria-orientation="vertical">
+      <button type="button" class="tab on" data-p="p0" role="tab" id="tab0" aria-controls="p0" aria-selected="true" tabindex="0">
+        <svg class="size-4 shrink-0 max-[380px]:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span class="nav-label">总览</span>
+      </button>
+      <button type="button" class="tab" data-p="p2" role="tab" id="tab2" aria-controls="p2" aria-selected="false" tabindex="-1">
+        <svg class="size-4 shrink-0 max-[380px]:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6zM9 3v15m6-12v15"/></svg><span class="nav-label">路线预览</span>
+      </button>
+      <button type="button" class="tab" data-p="p3" role="tab" id="tab3" aria-controls="p3" aria-selected="false" tabindex="-1">
+        <svg class="size-4 shrink-0 max-[380px]:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/></svg><span class="nav-label">运行与日志</span>
+      </button>
+      <button type="button" class="tab" data-p="p5" role="tab" id="tab5" aria-controls="p5" aria-selected="false" tabindex="-1">
+        <svg class="size-4 shrink-0 max-[380px]:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3m1-16a3 3 0 0 1 0 6m2 4a5 5 0 0 1 3 5"/></svg><span class="nav-label">多账户任务</span>
+      </button>
+      <button type="button" class="tab" data-p="p4" role="tab" id="tab4" aria-controls="p4" aria-selected="false" tabindex="-1">
+        <svg class="size-4 shrink-0 max-[380px]:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v15H4zM8 2v6m8-6v6M4 10h16m-11 4h6m-6 3h4"/></svg><span class="nav-label">历史查询</span>
+      </button>
+      <button type="button" class="tab nav-settings" data-p="p1" role="tab" id="tab1" aria-controls="p1" aria-selected="false" tabindex="-1">
+        <svg class="size-4 shrink-0 max-[380px]:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2"/><circle cx="15" cy="12" r="2"/></svg><span class="nav-label">账户与配置</span>
+      </button>
+    </nav>
+    <div class="sidebar-bottom project-status">
+      <div class="flex items-center justify-between gap-3"><span>项目版本</span><strong id="projectVersion" class="font-mono text-xs font-medium text-slate-700 dark:text-slate-300">读取中…</strong></div>
+      <span id="connectionStatus" class="connection-status mt-2" role="status">连接中…</span>
+    </div>
+  </aside>
+  <div class="workspace min-w-0">
+    <header class="topbar grid grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1fr)_auto_auto] min-h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6 lg:px-8 dark:border-slate-800 dark:bg-slate-900">
+      <div class="breadcrumbs flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400"><span>工作台</span><span aria-hidden="true">/</span><strong id="workspaceTitle">总览</strong></div>
+      <div class="top-right flex items-center gap-4">
+        <div class="global-refresh" role="group" aria-label="本地状态刷新">
+          <label class="refresh-toggle" title="只更新本地状态，不登录或查询云端资料；关闭后后台任务继续执行"><input id="autoRefreshToggle" type="checkbox" checked>自动刷新</label>
+          <label class="refresh-interval" for="autoRefreshInterval"><span class="sr-only">自动刷新间隔</span><select id="autoRefreshInterval" aria-label="自动刷新间隔"><option value="1">每 1 秒</option><option value="3" selected>每 3 秒</option><option value="5">每 5 秒</option><option value="10">每 10 秒</option><option value="30">每 30 秒</option></select></label>
+          <span class="refresh-time"><span>上次自动刷新</span><span id="autoRefreshLast">尚未自动刷新</span></span>
+          <button id="refreshNowButton" type="button" class="btn gray compact" aria-label="立即刷新" title="立即刷新本地状态"><svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6M20 4v7h-7"/></svg><span class="hidden sm:inline">立即刷新</span></button>
+        </div>
+      </div>
+        <label class="theme-control flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400" for="themeSelect"><span class="theme-label hidden sm:inline">外观</span><select id="themeSelect" aria-label="外观主题"><option value="light">浅色</option><option value="dark">深色</option><option value="system">跟随系统</option></select></label>
+    </header>
+    <main class="content mx-auto w-full max-w-7xl min-w-0 px-4 py-6 sm:px-6 lg:px-8 lg:py-8" id="mainContent" tabindex="-1">
+      <section class="pane on" id="p0" role="tabpanel" aria-labelledby="tab0" tabindex="0">
+        <div class="page-titleline mb-6 flex flex-wrap items-start justify-between gap-4">
+          <div><h1>运行总览</h1><p class="page-description mt-2 max-w-2xl text-sm leading-6 text-slate-500 dark:text-slate-400">查看账户、运行任务与最近动态。</p></div>
+        </div>
+        <p id="dashboardError" class="dashboard-error" role="status" aria-live="polite" hidden></p>
+        <div class="dashboard-stats mb-6 grid grid-cols-2 gap-4" aria-label="运行概况">
+          <article class="dashboard-stat"><div class="dashboard-stat-label"><span>已保存账户</span></div><strong id="dashboardAccountCount">—</strong></article>
+          <article class="dashboard-stat"><div class="dashboard-stat-label"><span>本地会话</span></div><strong id="dashboardSessionCount">—</strong></article>
+          <article class="dashboard-stat"><div class="dashboard-stat-label"><span>运行中</span></div><strong id="dashboardRunningCount">—</strong></article>
+          <article class="dashboard-stat"><div class="dashboard-stat-label"><span>等待执行</span></div><strong id="dashboardQueuedCount">—</strong></article>
+        </div>
+        <div class="dashboard-main-grid grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1fr)_18rem]">
+          <div class="dashboard-primary grid min-w-0 content-start gap-5">
+            <article class="surface dashboard-route-card">
+              <div class="dashboard-card-head flex flex-wrap items-center justify-between gap-3 p-5"><div><h2 id="dashboardRouteTitle" class="section-heading text-sm font-semibold text-slate-900 dark:text-slate-100">运行路线</h2><p class="section-subtitle mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">任务对应的路线与计划指标</p></div><span id="dashboardRouteState" class="state-pill" data-state="idle">尚未运行</span></div>
+              <div class="dashboard-route-toolbar flex flex-wrap items-end gap-3 px-5 pb-4"><div class="form-field flex min-w-0 flex-col gap-2"><label for="dashboardRouteSelect">查看任务路线</label><select id="dashboardRouteSelect" disabled><option value="">暂无任务路线</option></select></div><button type="button" id="dashboardFollowRoute" class="btn gray compact">跟随当前任务</button></div>
+              <div id="dashboardRouteFacts" class="dashboard-route-facts px-5"><p class="dashboard-muted">运行任务后，在这里查看对应路线。</p></div>
+              <div class="dashboard-route-view"><svg id="dashboardRouteSvg" viewBox="0 0 1000 560" role="img" aria-label="任务计划路线"><text x="500" y="280" text-anchor="middle">暂无运行中的路线</text></svg><div id="dashboardRouteLoading" class="dashboard-route-loading" hidden>正在读取路线…</div><div id="dashboardRouteEmpty" class="route-empty-action"><p>运行任务后，将在这里显示对应路线。</p><button type="button" class="btn gray" data-go-panel="p2">创建路线预览 <span aria-hidden="true">↗</span></button></div></div>
+              <div class="dashboard-progress border-t border-slate-200 p-4 md:p-5 dark:border-slate-800">
+                <div class="mb-2 flex items-center justify-between gap-3 text-xs"><span id="dashboardProgressLabel">跑步进程</span><span id="dashboardProgressText" class="tabular-nums text-slate-500 dark:text-slate-400">-</span></div>
+                <progress id="dashboardProgress" max="100" value="0" class="block h-2 w-full overflow-hidden rounded-full" aria-labelledby="dashboardProgressLabel"></progress>
+              </div>
+            </article>
+            <article class="surface dashboard-section">
+              <div class="section-header mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 class="section-heading text-sm font-semibold text-slate-900 dark:text-slate-100">运行队列</h2><p class="section-subtitle mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">当前及最近一次运行</p></div><button type="button" class="btn gray compact" data-dashboard-nav="p5">多账户任务</button></div>
+              <div id="dashboardTasks" class="dashboard-task-list"><p class="dashboard-empty">正在读取任务状态…</p></div>
+            </article>
+          </div>
+          <div class="dashboard-secondary grid min-w-0 content-start gap-5 sm:grid-cols-2 xl:grid-cols-1">
+            <article class="surface dashboard-section">
+              <div class="section-header mb-5 flex flex-wrap items-center justify-between gap-3"><h2 class="section-heading text-sm font-semibold text-slate-900 dark:text-slate-100">当前运行账户</h2><span id="dashboardAccountState" class="account-badge" hidden>运行中</span></div>
+              <div id="dashboardCurrentAccount" class="dashboard-current-account"><p class="dashboard-muted"> - </p></div>
+            </article>
+            <article class="surface dashboard-section">
+              <div class="section-header mb-5 flex flex-wrap items-center justify-between gap-3"><h2 class="section-heading text-sm font-semibold text-slate-900 dark:text-slate-100">会话与资料</h2><span class="section-badge">本地状态</span></div>
+              <div id="dashboardOperations" class="dashboard-operations"><p class="dashboard-muted">暂无正在进行的账户操作。</p></div>
+            </article>
+            <article class="surface dashboard-section">
+              <div class="section-header mb-5 flex flex-wrap items-center justify-between gap-3"><h2 class="section-heading text-sm font-semibold text-slate-900 dark:text-slate-100">最近动态</h2><button type="button" class="dashboard-text-button" data-dashboard-nav="p4">历史查询 ↗</button></div>
+              <div id="dashboardActivity" class="dashboard-activity"><p class="dashboard-muted">运行后显示任务动态。</p></div>
+            </article>
+          </div>
+        </div>
+
+      </section>
+      <section class="pane" id="p1" role="tabpanel" aria-labelledby="tab1" tabindex="0">
+        <div class="page-titleline"><div><h1>账户与配置</h1><p class="page-description">集中管理账户、独立会话和设备；运行默认值单独维护。</p></div><button type="button" id="openAddAccount" class="btn" data-mutation>添加账户</button></div>
+        <div class="account-section-tabs" role="tablist" aria-label="账户与设置">
+          <button id="accountManageTab" type="button" class="account-section-tab" role="tab" aria-controls="accountManagementPanel" aria-selected="true" tabindex="0" data-account-section="management">账户管理</button>
+          <button id="accountSettingsTab" type="button" class="account-section-tab" role="tab" aria-controls="accountSettingsPanel" aria-selected="false" tabindex="-1" data-account-section="settings">本地运行设置</button>
+        </div>
+        <p class="mb-5 text-xs leading-5 text-slate-600 dark:text-slate-400">姓名、学校、院系和班级在登录或刷新时读取；设备由本地维护，运行默认值所有账户共用。</p>
+        <div id="accountManagementPanel" role="tabpanel" aria-labelledby="accountManageTab">
+          <div id="currentAccount" class="current-account">正在读取当前选用账户…</div>
+          <div class="surface accounts-surface p-0">
+            <div class="account-manager-toolbar">
+              <div class="account-search-field"><label for="accountSearch" class="sr-only">搜索账户</label><input id="accountSearch" class="f" type="search" autocomplete="off" placeholder="搜索姓名、学号、班级或设备"></div>
+              <label class="sr-only" for="accountSessionFilter">会话筛选</label><select id="accountSessionFilter"><option value="all">全部账户</option><option value="saved">已保存会话</option><option value="missing">待登录</option></select>
+              <button type="button" id="reloadAccounts" class="btn gray compact" data-mutation>重载本地列表</button>
+            </div>
+            <div class="account-bulk-toolbar">
+              <label class="inline-flex items-center gap-2"><input type="checkbox" id="accountSelectVisible" aria-label="选择当前筛选结果"><span id="accountVisibleCount" aria-live="polite">正在读取…</span></label>
+              <span id="accountSelectedCount" aria-live="polite" class="text-xs font-medium text-emerald-700 dark:text-emerald-400">已选 0 个</span>
+              <div class="form-actions"><button id="refreshSelectedAccounts" type="button" class="btn gray compact" disabled>刷新所选资料</button><button id="queueSelectedAccounts" type="button" class="btn gray compact" disabled>加入运行队列</button><button id="clearAccountSelection" type="button" class="account-clear-button" disabled>清空选择</button></div>
+            </div>
+            <div class="account-list-head" aria-hidden="true"><span></span><span>账户 / 会话</span><span>已保存的云端资料</span><span>本地设备</span><span class="text-right">操作</span></div>
+            <div id="accountList" class="account-list" role="list" aria-label="本地账户"></div>
+            <div class="account-manager-footer"><p class="text-xs leading-5 text-slate-500 dark:text-slate-400">登录会自动读取云端资料；“刷新资料”只查询资料，不会重新登录。已保存会话不代表服务端仍有效。</p><button type="button" id="refreshAllAccounts" class="btn gray compact" data-mutation>刷新全部资料</button></div>
+          </div>
+          <div id="accountRefreshResults" class="workflow-results" role="status" aria-live="polite"></div>
+        </div>
+        <p id="accountMsg" class="status-message mb-4" role="status" aria-live="polite"></p>
+        <div id="accountSettingsPanel" role="tabpanel" aria-labelledby="accountSettingsTab" hidden>
+        <div class="surface settings-surface mb-5 p-4 sm:p-6">
+          <div class="section-header mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 class="section-heading text-sm font-semibold text-slate-900 dark:text-slate-100">本地运行设置</h2><div class="section-subtitle mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">学校连接与执行默认值由本机维护，不会随账户从云端同步</div></div><span class="section-badge">所有账户共用默认值</span></div>
+        <div class="surface actionbar flex flex-wrap gap-3 sticky top-3 z-10 mb-6 items-center p-3">
+          <button class="btn" id="saveConfig" data-mutation><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h12l3 3v13H4V4h1zM7 4v6h10V4M7 20v-7h10v7"/></svg>保存配置</button>
+          <button class="btn gray" id="reloadConfig" data-mutation><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg>重新读取 INI</button>
+          <span id="cfgmsg" role="status" aria-live="polite"></span>
+        </div>
+          <p class="mb-5 text-sm leading-6 text-slate-500 dark:text-slate-400">账户的密码、会话与设备请在账户列表中管理。学校地址和 ID 会在登录时识别；下面的运行设置在本机保存，队列会为每个账户创建独立执行副本。</p>
+          <div id="cfg2"></div>
+          <details id="advancedConfig" class="advanced-config"><summary>高级维护 · 当前账户凭证与协议参数</summary><div id="advancedFields"></div></details>
+          <p class="config-hint">带有隐藏提示的字段不会在未编辑时覆盖现有值。</p>
+        </div>
+
+        </div>
+        <dialog id="editAccountDialog" class="account-dialog" aria-labelledby="editAccountTitle"><form id="editAccountForm" class="login-form" hidden>
+            <h3 id="editAccountTitle">编辑账户</h3>
+            <div class="account-form grid grid-cols-1 gap-4 py-2 sm:grid-cols-2">
+              <div class="form-field flex min-w-0 flex-col gap-2"><label for="editAccountUsername">学号</label><input id="editAccountUsername" class="f" readonly></div>
+              <div class="form-field flex min-w-0 flex-col gap-2"><label for="editAccountDeviceId">Device ID</label><input id="editAccountDeviceId" class="f" readonly></div>
+              <div class="form-field flex min-w-0 flex-col gap-2"><label for="editAccountName">姓名 / 备注</label><input id="editAccountName" class="f" data-mutation></div>
+              <div class="form-field flex min-w-0 flex-col gap-2"><label for="editAccountPassword">保存的密码 <span class="optional">留空保留原值</span></label><input id="editAccountPassword" class="f" type="password" autocomplete="new-password" data-mutation></div>
+              <div class="form-field flex min-w-0 flex-col gap-2"><label for="editAccountDevice">设备名称</label><input id="editAccountDevice" class="f" data-mutation></div>
+              <div class="form-field flex min-w-0 flex-col gap-2"><label for="editAccountSystem">Android 版本</label><input id="editAccountSystem" class="f" data-mutation></div>
+            </div>
+            <p class="note">修改设备名称或系统版本后，旧会话会清空；请手动重新登录。密码只更新本地保存值。</p>
+            <div class="form-actions flex flex-wrap items-center gap-2"><button type="submit" class="btn" data-mutation>保存账户</button><button type="button" id="cancelEditAccount" class="btn gray" data-mutation>取消</button></div>
+          </form></dialog>
+        <dialog id="loginDialog" class="account-dialog" aria-labelledby="loginTitle"><form id="loginForm" class="login-form" hidden>
+            <h3 id="loginTitle">账户登录</h3>
+            <label for="loginPassword">密码 <span class="optional">已有保存密码时可留空</span></label>
+            <input class="f" id="loginPassword" type="password" autocomplete="current-password" placeholder="输入本次使用的密码" data-mutation>
+            <p class="note">登录会使该账户手机 App 上的会话失效。成功后将切换到该账户。</p>
+            <div class="form-actions gap-2 flex flex-wrap items-center"><button class="btn" type="submit" data-mutation>确认登录</button><button class="btn gray" type="button" id="cancelLogin" data-mutation>取消</button></div>
+          </form></dialog>
+        <dialog id="addAccountDialog" class="account-dialog" aria-labelledby="addAccountTitle"><div id="addAccountDetails"><form id="addAccountForm" class="account-form" hidden>
+              <h2 id="addAccountTitle" class="col-span-full text-lg font-semibold">添加账户</h2>
+              <div class="form-field min-w-0 flex flex-col gap-2"><label for="accountUsername">学号 <span aria-hidden="true">*</span></label><input class="f" id="accountUsername" name="username" autocomplete="username" required data-mutation></div>
+              <div class="form-field min-w-0 flex flex-col gap-2"><label for="accountName">姓名 / 备注</label><input class="f" id="accountName" name="name" autocomplete="off" data-mutation></div>
+              <div class="form-field min-w-0 flex flex-col gap-2"><label for="accountPassword">密码 <span class="optional">可稍后填写</span></label><input class="f" id="accountPassword" name="password" type="password" autocomplete="new-password" data-mutation></div>
+              <div class="form-field min-w-0 flex flex-col gap-2"><label for="accountDevice">设备名称</label><input class="f" id="accountDevice" name="device_name" value="Xiaomi" data-mutation></div>
+              <div class="form-field min-w-0 flex flex-col gap-2"><label for="accountSystem">Android 版本</label><input class="f" id="accountSystem" name="sys_edition" value="14" data-mutation></div>
+              <div class="form-actions gap-2 flex flex-wrap items-center"><button class="btn" type="submit" data-mutation>添加账户</button><button type="button" id="cancelAddAccount" class="btn gray">取消</button></div>
+              <p class="note">新账户独立生成随机 Device ID；添加时不会登录，已有账户保持不变。</p>
+            </form></div></dialog>
+      </section>
+
+      <section class="pane" id="p2" role="tabpanel" aria-labelledby="tab2" tabindex="0">
+        <div class="page-titleline gap-4 mb-6 flex flex-wrap items-start justify-between">
+          <div><h1>路线预览</h1><p class="page-description mt-2 max-w-2xl text-sm leading-6 text-slate-500 dark:text-slate-400">选择任务表或合成方案，对照路线与指标，再进入执行。</p></div>
+
+        </div>
+        <div class="route-workspace grid min-w-0 items-start gap-5 xl:grid-cols-[20rem_minmax(0,1fr)]"><div class="route-inspector grid min-w-0 gap-5 sm:grid-cols-2 xl:grid-cols-1">
+        <div class="surface control-card p-4 sm:p-5">
+          <div class="section-header mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 class="section-heading text-sm font-semibold text-slate-900 dark:text-slate-100">预览参数</h2><div class="section-subtitle mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">选择已有任务表或保存的合成方案</div></div></div>
+          <div class="control-grid flex min-w-0 flex-col gap-4">
+            <div class="control-field scheme flex min-w-0 flex-col gap-2"><label for="scheme">路线方案</label>
+              <select id="scheme"><option value="base">已有任务表 · 路线回放</option><option value="config">合成配置 · 已保存方案</option><option value="deform">自定义合成 · 高级参数</option></select>
+            </div>
+            <span id="pickBase">
+              <span class="mini-field flex min-w-0 flex-col gap-2"><label for="campus">校区目录</label><select id="campus"></select></span>
+              <span class="mini-field flex min-w-0 flex-col gap-2"><label for="task">任务表</label><select id="task"></select></span>
+            </span>
+            <span id="pickConfig" hidden>
+              <span class="mini-field source flex min-w-0 flex-col gap-2"><label for="routeConfig">本地合成配置</label><select id="routeConfig" aria-describedby="routeConfigHelp"></select></span>
+              <span class="mini-field config-seed flex min-w-0 flex-col gap-2"><label for="configSeed">随机种子（可选）</label><input id="configSeed" class="f" type="text" inputmode="numeric" autocomplete="off" placeholder="留空沿用配置" aria-describedby="routeConfigHelp"></span>
+              <span class="route-config-help" id="routeConfigHelp">保留方案中的路线池与运动参数。种子留空沿用配置；auto 每次重新抽取。填写预览种子可复现路线。</span>
+            </span>
+            <span id="pickDeform" hidden>
+              <span class="mini-field source flex min-w-0 flex-col gap-2"><label for="srcSel">参考底图 JSON</label><select id="srcSel"></select></span>
+              <span class="mini-field tiny flex min-w-0 flex-col gap-2"><label for="deformSeed">随机种子</label><span class="seed-field flex min-w-0 items-center gap-1"><input id="deformSeed" class="f" type="number" step="1" value="31337"><button type="button" id="randomSeed" class="seed-button" title="生成新随机种子" aria-label="生成新随机种子">↻</button></span></span>
+              <span class="mini-field tiny flex min-w-0 flex-col gap-2"><label for="deformInterval">采样间隔 / s</label><input id="deformInterval" type="number" min="1" step="1" class="f" value="2"></span>
+              <span class="mini-field tiny flex min-w-0 flex-col gap-2"><label for="deformMin">最短 / m</label><input id="deformMin" type="number" min="0" step="any" class="f" placeholder="不限"></span>
+              <span class="mini-field tiny flex min-w-0 flex-col gap-2"><label for="deformMax">最长 / m</label><input id="deformMax" type="number" min="0" step="any" class="f" placeholder="不限"></span>
+            </span>
+            <button class="btn preview-button w-full" id="previewButton"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h4l3-7 4 14 3-7h2"/></svg>刷新预览</button>
+          </div>
+        </div>
+        <div class="surface metrics-surface min-w-0 p-4 sm:p-5">
+          <div class="section-header mb-2 mb-5 flex flex-wrap items-center justify-between gap-3"><h2 class="section-heading text-sm font-semibold text-slate-900 dark:text-slate-100">路线指标</h2><span class="section-subtitle mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">预览数据</span></div>
+          <div id="pvinfo" aria-live="polite"></div>
+        </div>
+        </div>
+        <div class="surface map-surface min-w-0 overflow-hidden xl:sticky xl:top-5">
+          <div class="map-head flex flex-wrap gap-4 items-center justify-between p-4 sm:p-5"><div><h2 class="section-heading text-sm font-semibold text-slate-900 dark:text-slate-100">交互地图</h2><div class="section-subtitle mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">本地轨迹 · 可按需加载在线底图</div></div>
+            <div class="map-legend"><span><i class="line-sample reference"></i>参考路线</span><span><i class="line-sample"></i>当前路线</span></div>
+          </div>
+          <div class="map-toolbar"><span id="mapMode">本地轨迹图 · 无需网络</span><div class="map-tools flex flex-wrap gap-2"><button type="button" class="btn gray compact" id="zoomIn" aria-label="放大轨迹">＋</button><button type="button" class="btn gray compact" id="zoomOut" aria-label="缩小轨迹">−</button><button type="button" class="btn gray compact" id="fitMap">适应路线</button><button type="button" class="btn gray compact" id="onlineMapButton">加载在线地图</button></div></div>
+          <div id="map" aria-label="轨迹地图"><svg id="routeSvg" viewBox="0 0 1000 620" role="img" aria-label="参考路线与预览路线"><text x="500" y="310" text-anchor="middle" fill="currentColor">生成预览后将在这里显示路线</text></svg><div id="onlineMap" hidden></div></div>
+          <div class="map-foot note">虚线为参考路线，绿色实线为当前方案。执行会固定使用本次预览的来源与种子；修改参数后请重新预览。</div>
+        </div>
+        </div>
+      </section>
+
+      <section class="pane" id="p3" role="tabpanel" aria-labelledby="tab3" tabindex="0">
+        <div class="page-titleline gap-4 mb-6 flex flex-wrap items-start justify-between">
+          <div><h1>运行与日志</h1><p class="page-description mt-2 max-w-2xl text-sm leading-6 text-slate-500 dark:text-slate-400">确认执行模式，运行当前预览的路线，并跟踪每一次输出。</p></div>
+
+        </div>
+        <div class="surface run-control mb-5 p-4 sm:p-6">
+          <div class="section-header mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 class="section-heading text-sm font-semibold text-slate-900 dark:text-slate-100">运行控制</h2><div class="section-subtitle mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">沿用当前预览计划；路线或账户变更后需重新预览</div></div><span class="section-badge">单账户</span></div>
+          <div class="run-inline flex flex-wrap gap-3 items-center">
+            <button class="btn" id="runButton" disabled><svg class="svg-icon" viewBox="0 0 24 24" fill="currentColor"><path d="m8 5 12 7-12 7V5z"/></svg>执行</button>
+            <label class="dry-toggle" title="勾选=追加 --dry-run（本地假传输：不登录、不探测学校、不 sleep、不发真实请求）"><input type="checkbox" id="dryRun" checked>离线演练 <span class="optional">dry run</span></label>
+            <button class="btn btn-danger" id="stopButton" disabled><svg class="svg-icon" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>停止</button>
+            <button class="btn gray" id="clearLog">清屏</button><button class="btn gray" id="downloadLog">下载日志</button>
+          </div>
+          <details class="command-details mt-5 border-t border-slate-200 dark:border-slate-800"><summary>查看执行命令</summary>            <div class="run-input flex min-w-0 flex-col gap-2 pb-4"><label for="runCmd">执行命令 · 自动生成，只读</label><textarea class="f" id="runCmd" rows="3" readonly spellcheck="false" placeholder="先生成路线预览，命令会自动显示"></textarea></div></details>
+          <div class="run-statusline flex flex-wrap gap-3 mt-4 items-center text-xs text-slate-500 dark:text-slate-400"><strong id="runState" class="state-pill" data-state="idle">尚未运行</strong><span id="runTime"></span><span id="runMsg" role="status" aria-live="polite"></span></div><p class="note" id="cmdnote">离线演练使用本地假传输，不登录、不发送真实跑步请求。取消勾选后需确认真实执行。</p>
+        </div>
+        <div class="terminal">
+          <div class="terminal-head"><div class="terminal-title"><span class="terminal-marker" aria-hidden="true">›_</span> 运行输出 <span class="terminal-caption">stdout</span></div><span class="terminal-hint"><label class="follow-label"><input type="checkbox" id="followLog" checked>跟随最新输出</label></span></div>
+          <textarea id="log" aria-label="运行日志" readonly placeholder="等待进程输出…"></textarea>
+        </div>
+      </section>
+      <section class="pane" id="p4" role="tabpanel" aria-labelledby="tab4" tabindex="0">
+        <div class="page-titleline mb-6 flex flex-wrap items-start justify-between gap-4"><div><h1>历史记录</h1><p class="page-description mt-2 max-w-2xl text-sm leading-6 text-slate-500 dark:text-slate-400">按账户和学期检索记录，查看路线与实际运动指标。查询不会切换当前运行账户。</p></div></div>
+        <div class="surface workflow-surface mb-5 p-4 sm:p-6">
+          <div class="workflow-fields">
+            <div class="form-field flex min-w-0 flex-col gap-2"><label for="historyAccount">查询账户</label><select id="historyAccount"></select></div>
+            <button type="button" id="historyTermsButton" class="btn gray">查询学期</button>
+            <div class="form-field flex min-w-0 flex-col gap-2"><label for="historyTerm">学期</label><select id="historyTerm" disabled><option value="">请先查询学期</option></select></div>
+            <button type="button" id="historyRecordsButton" class="btn" disabled>查询记录</button>
+          </div>
+          <p id="historyMsg" class="status-message" role="status" aria-live="polite">选择账户后，点击查询学期。</p>
+        </div>
+        <div class="history-workspace grid min-w-0 gap-5">
+        <div class="surface workflow-surface mb-5 p-4 sm:p-6"><div class="section-header mb-5 flex flex-wrap items-center justify-between gap-3"><h2 class="section-heading text-sm font-semibold text-slate-900 dark:text-slate-100">历史记录</h2><span id="historyCount" class="section-badge">尚未查询</span></div><div id="historyRecords" class="history-records"><p class="empty-state">先选择账户并查询学期，再读取该学期的跑步记录。</p></div></div>
+        <div id="historyDetailPanel" class="surface workflow-surface mb-5 p-4 sm:p-6" hidden>
+          <div class="section-header mb-5 flex flex-wrap items-center justify-between gap-3"><h2 class="section-heading text-sm font-semibold text-slate-900 dark:text-slate-100">记录详情</h2><button type="button" id="historyExport" class="btn gray" disabled>导出 JSON</button></div>
+          <div id="historySummary" class="history-summary grid min-w-0 grid-cols-2 gap-4 sm:grid-cols-3"></div>
+          <div class="history-route"><svg id="historyRoute" viewBox="0 0 1000 500" role="img" aria-label="历史记录轨迹"></svg></div>
+          <p id="historyRouteInfo" class="note"></p>
+        </div>
+        </div>
+      </section>
+
+      <section class="pane" id="p5" role="tabpanel" aria-labelledby="tab5" tabindex="0">
+        <div class="page-titleline"><div><h1>多账户任务</h1><p class="page-description">设置路线和运行方式，排列账户队列。启动后自动按队列处理任务。</p></div></div>
+        <div class="batch-workspace queue-workspace">
+          <div class="surface workflow-surface batch-settings">
+            <div class="section-header"><h2 class="section-heading">路线与调度</h2></div>
+            <div class="grid min-w-0 gap-4">
+              <div class="form-field"><label for="batchScheme">路线方案</label><select id="batchScheme" data-batch-setting><option value="base">已有任务表 · 独立分配</option><option value="config">合成配置 · 已保存方案</option><option value="deform">自定义合成 · 高级参数</option></select></div>
+              <div id="batchPickBase" class="form-field"><label for="batchCampus">轨迹目录</label><select id="batchCampus" data-batch-setting></select><p class="text-xs text-slate-500 dark:text-slate-400">从目录中为每个账户分配独立任务表。</p></div>
+              <div id="batchPickConfig" class="grid gap-4" hidden>
+                <div class="form-field"><label for="batchRouteConfig">本地合成配置</label><select id="batchRouteConfig" data-batch-setting></select></div>
+                <div class="form-field"><label for="batchConfigSeed">基础种子（可选）</label><input id="batchConfigSeed" class="f" type="number" min="0" step="1" placeholder="留空沿用配置" data-batch-setting></div>
+              </div>
+              <div id="batchPickDeform" class="grid gap-4" hidden>
+                <div class="form-field"><label for="batchSource">参考轨迹 JSON</label><select id="batchSource" data-batch-setting></select></div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div class="form-field"><label for="batchSeed">基础种子</label><input id="batchSeed" class="f" type="number" min="0" step="1" value="31337" data-batch-setting></div>
+                  <div class="form-field"><label for="batchInterval">采样间隔 / 秒</label><input id="batchInterval" class="f" type="number" min="1" step="1" value="2" data-batch-setting></div>
+                  <div class="form-field"><label for="batchMin">最短 / m</label><input id="batchMin" class="f" type="number" min="0" step="any" placeholder="不限" data-batch-setting></div>
+                  <div class="form-field"><label for="batchMax">最长 / m</label><input id="batchMax" class="f" type="number" min="0" step="any" placeholder="不限" data-batch-setting></div>
+                </div>
+              </div>
+              <p id="batchRouteHint" class="text-xs leading-5 text-slate-500 dark:text-slate-400" hidden>每个账户使用独立种子生成路线；计划确认后固定，不在执行时重新抽取。</p>
+              <div class="border-t border-slate-200 pt-4 dark:border-slate-800">
+                <div class="form-field"><label for="batchMode">运行方式</label><select id="batchMode" data-batch-setting><option value="parallel">并发执行</option><option value="sequential">顺序执行 · 每次一个账户</option></select></div>
+                <div class="batch-fields">
+                  <div class="form-field"><label for="batchConcurrency">最大并发数</label><input id="batchConcurrency" class="f" type="number" min="1" max="16" step="1" value="3" data-batch-setting></div>
+                  <div class="form-field"><label for="batchStagger">启动间隔 / 秒</label><input id="batchStagger" class="f" type="number" min="0" step="1" value="60" data-batch-setting></div>
+                  <div class="form-field col-span-2"><label for="batchTimeout">单账户超时 / 秒</label><input id="batchTimeout" class="f" type="number" min="1" step="1" value="2700" data-batch-setting></div>
+                </div>
+              </div>
+              <label class="dry-toggle"><input type="checkbox" id="batchDryRun" checked data-batch-setting>离线演练</label>
+            </div>
+            <details class="advanced-config"><summary>高级选项</summary><label class="workflow-check"><input type="checkbox" id="batchSharedDevice" data-batch-setting>允许账户使用相同 Device ID</label><p class="note">默认拒绝相同设备的账户同时执行。</p></details>
+            <p class="note">离线演练不发送真实跑步请求。取消勾选后，需要确认才会真实执行。</p>
+          </div>
+          <div class="grid min-w-0 content-start gap-5">
+            <div class="surface workflow-surface">
+              <div class="section-header"><h2 class="section-heading">运行队列</h2><span id="batchSelectedCount" class="section-badge">已选 0 个</span></div>
+              <details id="batchAccountPicker" open><summary>添加或移除账户</summary>
+                <div class="form-actions mb-3"><button type="button" id="batchSelectAll" class="btn gray compact" data-batch-setting>全选</button><button type="button" id="batchSelectNone" class="btn gray compact" data-batch-setting>全不选</button><button type="button" id="batchRefreshSelected" class="btn gray compact" data-mutation>刷新已选资料</button></div>
+                <div id="batchAccounts" class="batch-account-list"></div>
+              </details>
+              <div class="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4 dark:border-slate-800"><p class="text-xs text-slate-500 dark:text-slate-400">按以下顺序启动，可上下调整或打乱。</p><button type="button" id="batchShuffle" class="btn gray compact" data-batch-setting>打乱队列</button></div>
+              <ol id="batchQueue" class="mt-3 grid min-w-0 gap-2" aria-label="账户执行顺序"></ol>
+              <div class="workflow-toolbar"><button type="button" id="batchPreview" class="btn gray">生成运行计划</button><button type="button" id="batchStart" class="btn" disabled>启动队列</button><button type="button" id="batchStop" class="btn btn-danger" disabled>停止队列</button></div>
+              <p id="batchMsg" class="status-message" role="status" aria-live="polite">选择账户后生成运行计划。</p>
+            </div>
+            <div class="surface workflow-surface"><div class="section-header"><h2 class="section-heading">分配计划与执行状态</h2><span id="batchState" class="state-pill" data-state="idle">尚未运行</span></div><p id="batchSummary" class="note"></p><div id="batchJobs" class="batch-jobs"><p class="empty-state">尚未生成任务计划。</p></div></div>
+          </div>
+        </div>
+        <div class="terminal"><div class="terminal-head"><div class="terminal-title" id="batchLogTitle">账户日志</div><div class="form-actions"><button type="button" id="batchClearLog" class="btn gray compact">清屏</button><button type="button" id="batchDownloadLog" class="btn gray compact">下载日志</button></div></div><textarea id="batchLog" class="workflow-log" aria-label="多账户任务日志" readonly placeholder="点击任务行中的「查看日志」…"></textarea></div>
+      </section>
+      <div class="footer-note mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400"><span>云运动 · 本地工作台</span><span>数据保存在本机</span></div>
+    </main>
+  </div>
+</div>
+
+</body>
+</html>

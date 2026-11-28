@@ -1,0 +1,23 @@
+{
+ "coordinate_system": "GCJ-02",
+ "seed": "auto",
+ "source_json": "../../tasks_else/tasklist_suzhou_0.json",
+ "distance_range_m": [
+  2020,
+  2150
+ ],
+ "pace_offset_pct": 0.03,
+ "cadence_offset_pct": 0.03,
+ "motion_profile": "../profiles/observer_20261102.json",
+ "source_pool": [
+  "../../tasks_else/tasklist_suzhou_0.json",
+  "../../tasks_else/tasklist_suzhou_1.json",
+  "../../tasks_else/tasklist_suzhou_2.json",
+  "../../tasks_else/tasklist_suzhou_4.json",
+  "../../tasks_else/tasklist_suzhou_5.json",
+  "../../tasks_else/tasklist_suzhou_7.json",
+  "../../tasks_else/tasklist_suzhou_8.json",
+  "../../tasks_else/tasklist_suzhou_9.json"
+ ],
+ "geometry_mode": "source"
+}
