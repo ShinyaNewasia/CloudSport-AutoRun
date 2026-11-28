@@ -28,7 +28,62 @@
 
 ---
 
-## 2. 界面
+## 2. 目录说明
+
+仓库根目录就是应用根目录，所有代码、配置与任务表平铺在这里。
+
+### 顶层目录
+
+| 目录 | 作用 | 关键内容 |
+|---|---|---|
+| **`docs/`** | 使用与设计文档 | 架构、UI 规范、路线生成、CLI 用法、项目布局、学校目录、常见问答；`legacy/` 存历史参考 |
+| **`tools/`** | Python CLI 工具集 | 登录、路线生成、历史查询、多账户调度、设备抓取、环境引导；含 `decrypt.jar`（抓包解密）与 `EasyAutoRunServer/`（旧定时壳） |
+| **`web_ui/`** | WebUI 前端资源 | `index.html` 静态结构、`app.js` 主逻辑、`app.css` 构建产物（已提交）、`styles.css` 源、`dashboard.js` / `history-accounts.js` / `refresh.js` / `theme.js` |
+| **`tests/`** | 离线测试 | 协议 / 路线 / 人脸 / 主流程 / 账户隔离用例，`fixtures/` 为夹具，`browser_redesign.py` 是浏览器验收脚本 |
+| **`scripts/`** | Windows / WSL 包装器 | 环境安装（`setup.bat`）、ADB 抓设备（`抓取设备.bat` + `.sh`）、人脸标注、轨迹融合、自动轮换 |
+| **`examples/`** | 配置示例与夹具 | `routes/` 9 份合成轨迹配置、`profiles/` 设备画像、`source/` 干净种子轨迹 |
+| **`models/`** | 模型文件 | `retinaface_mv1_0.25.onnx` 人脸检测模型（1.7 MB） |
+| **`image/`** | 文档截图 | UI 界面、抓包教程、成绩记录；README 引用的两张工作台截图也在这里 |
+| **`fixes/`** | 历史修复补丁 | `account-isolation/`（账户隔离）、`wireless-device/`（无线抓设备）的 patch 存档 |
+| **`tasks_else/`** | **当前主任务表** | Suzhou 田径场 10 条轨迹，打表回放从这里随机抽取 |
+| **`tasks_fch/`** | 备用任务表 | FCH 校区 9 份 |
+| **`tasks_txl/`** | 备用任务表 | TXL 校区 9 份 |
+| **`tasks_xc/`** | 备用任务表 | XC 校区 9 份 |
+| **`tasks_else_backup/`** | 任务表备份 | 旧版融合轨迹与长距离版本 |
+| **`tasks_outer_lane_backup/`** | 任务表备份 | 贴第 8 道外沿轨迹，2026-10-26 改版前的存档 |
+
+> **`tasks_*` 目录里不要放任何非 `.json` 文件。** `main.py` 的 `do_by_points_map()` 用 `os.listdir()` + `random.choice()` 抽取任务表，未过滤扩展名；混入 `README.md` 会被选中并导致 JSON 解析失败。所以这些目录没有单独的说明文件，功能统一记在本表里。
+
+### 顶层模块
+
+| 文件 | 作用 |
+|---|---|
+| `main.py` | CLI 入口、会话编排、交互式轨迹来源菜单、dry-run |
+| `web.py` | 本地网页工作台服务（纯标准库，不依赖框架） |
+| `yun_http.py` | 协议边界：SM2/SM4 信封、每请求 sign/uuid、三形态解码、异常体系 |
+| `yun_route.py` | 轨迹合成：deform 形变引擎 + 上传任务表构造 + 围栏校验 |
+| `yun_face.py` | 人脸子系统：内容 SHA-256 绑定、取景门、窗口调度状态机 |
+| `yun_motion.py` | 运动参数与节奏计算 |
+| `accounts.py` | 账户库读写与切换 |
+| `web_accounts.py` / `web_dashboard.py` / `web_history.py` | WebUI 后端接口（账户 / 总览 / 历史） |
+| `config.ini.example` | 配置模板（复制为 `config.ini` 后填写） |
+| `accounts.example.json` | 账户库空模板 |
+| `*.bat` | 双击入口：开跑 A/B 组、一键跑、账户管理、抓取设备、人脸标注、融合轨迹、自动轮换 |
+| `WebUI-Start.bat` | 网页工作台启动器 |
+
+### 顶层配置与数据（已忽略，不会进仓库）
+
+| 文件 | 说明 |
+|---|---|
+| `config.ini` | 本机配置：学校地址、密钥、token、账号 |
+| `accounts.json` | 账户库：学号、姓名、token、设备指纹 |
+| `config.ini.bak*` / `accounts.json.bak-*` | 历史备份 |
+| `.venv/` | 本机 Python 环境 |
+| `_run/` / `work_dir/` / `_tmp/` | 运行状态、批次副本、临时实验 |
+
+---
+
+## 3. 界面
 
 六个工作区，桌面固定侧栏、手机两行导航，支持 hash 书签（如 `#routes`）与浏览器前进后退。
 
@@ -49,29 +104,21 @@
 
 ---
 
-## 3. 快速开始
+## 4. 快速开始
 
 ### Windows
 
 双击 **`WebUI-Start.bat`**。启动器会：
 
-1. 寻找本机可用的 Python（3.10+）
-2. 检查项目 `.venv`，缺失则创建，失效则保留为 `.venv.backup-时间戳` 后重建
-3. 首次联网安装依赖，之后清单未变就不再调用 pip
-4. 环境就绪后启动网页工作台，默认打开 `http://127.0.0.1:8080/`（端口被占则向后找）
+1. 检查根目录 `.venv`，缺失则用 `py -3 -m venv` 创建并安装 `requirements.txt`
+2. 从 **8082** 开始探测空闲端口（8080 常被其他本地服务占用；Windows 允许两个套接字绑同一端口，会导致浏览器打开错误的页面）
+3. 启动 `web.py`，终端打印实际地址，如 `http://127.0.0.1:8082/`
 
 ### Linux / WSL
 
 ```bash
-bash WebUI-Start.sh
-```
-
-或手动：
-
-```bash
-python3 app/tools/bootstrap.py        # 在仓库根目录建 .venv 并装依赖
-cd app
-../.venv/bin/python web.py --no-browser --port 8080
+python3 tools/bootstrap.py          # 在根目录建 .venv 并安装依赖
+.venv/bin/python web.py --no-browser --port 8082
 ```
 
 ### 首次使用顺序
@@ -86,9 +133,9 @@ cd app
 
 ---
 
-## 4. 配置
+## 5. 配置
 
-所有本机配置在 `app/config.ini`（模板见仓库根的 `config.ini.example`）：
+本机配置在根目录的 `config.ini`（模板见 `config.ini.example`）：
 
 | 段 | 说明 |
 |---|---|
@@ -102,32 +149,30 @@ cd app
 查询学校地址（不需要猜端口）：
 
 ```bash
-cd app
-../.venv/bin/python tools/getUrl_Id.py --list
-../.venv/bin/python tools/getUrl_Id.py --school "你的学校全称" --write --config config.ini
+.venv/bin/python tools/getUrl_Id.py --list
+.venv/bin/python tools/getUrl_Id.py --school "你的学校全称" --write --config config.ini
 ```
 
 ---
 
-## 5. 轨迹
+## 6. 轨迹
 
-### 5.1 打表回放
+### 6.1 打表回放
 
 从 `tasks_else/` 随机抽一张任务表原样上传。
 
 ```bash
-cd app
-../.venv/bin/python main.py -a -t tasks_else
+.venv/bin/python main.py -a -t tasks_else
 ```
 
 > 同一张表别天天反复用 —— 服务端有近似重复检测。轮换不同文件，或改用合成轨迹。
 
-### 5.2 合成轨迹（deform 引擎）
+### 6.2 合成轨迹（deform 引擎）
 
 读一条来源轨迹当底子，做几何形变后现场生成新轨迹。
 
 ```bash
-../.venv/bin/python main.py --route-config examples/routes/deform_suzhou.json
+.venv/bin/python main.py --route-config examples/routes/deform_suzhou.json
 ```
 
 算法：**5.5 m 等弧长重采样 → 法向 OU 游走 → 二维相关漂移 → 稀疏衰减跳变 → 长度校准**，再对**总里程 / 配速 / 步频**三个参数各自 ±10% 抽签。
@@ -140,13 +185,13 @@ cd app
 
 完整键表见 [docs/ROUTE_GENERATION.md](docs/ROUTE_GENERATION.md)。
 
-### 5.3 预览与执行的一致性
+### 6.3 预览与执行的一致性
 
 「路线预览」给出的执行命令由当前预览自动生成，**不可编辑**。打表方案会把所选表复制进独占目录 `work_dir/web_send/task_pick/` 并逐字节校验；合成方案落盘 `route_cfg.json` 后还会用 CLI 同一入口复算一遍逐点比对，不一致就拒绝给命令。预览失败会清空地图并撤销命令。
 
 ---
 
-## 6. 人脸
+## 7. 人脸
 
 部分学校启用跑中人脸核验。脚本的处理原则是**不伪造身份材料**：
 
@@ -164,24 +209,24 @@ cd app
 双击 人脸标注.bat  →  拖入照片回车
 
 # 2. 执行时带上
-../.venv/bin/python main.py --face-photo 自拍.jpg --face-detection 自拍.face.json
+.venv/bin/python main.py --face-photo 自拍.jpg --face-detection 自拍.face.json
 ```
 
 模型默认在 `models/retinaface_mv1_0.25.onnx`，可用 `CLOUDSPORT_FACE_MODEL` 覆盖。
 
 ---
 
-## 7. 多账户
+## 8. 多账户
 
 ```bash
 # 先看计划，不联网不建记录
-../.venv/bin/python tools/multi_run.py --dry-run
+.venv/bin/python tools/multi_run.py --dry-run
 
 # 真跑：默认并发 3、错开 60 秒
-../.venv/bin/python tools/multi_run.py
+.venv/bin/python tools/multi_run.py
 
 # 指定账户与节奏
-../.venv/bin/python tools/multi_run.py --accounts 学号1,学号2 --concurrency 2 --stagger 120
+.venv/bin/python tools/multi_run.py --accounts 学号1,学号2 --concurrency 2 --stagger 120
 ```
 
 每个账户独立三件套，不是简单并发开窗口：
@@ -197,37 +242,12 @@ WebUI 的「多账户任务」提供同样的调度，加上可视化队列（�
 ### 自动轮换
 
 ```bash
-../.venv/bin/python tools/auto_rotate.py --status    # 下一个轮到谁
-../.venv/bin/python tools/auto_rotate.py --dry-run   # 这次会挑谁 / 用什么轨迹
-../.venv/bin/python tools/auto_rotate.py             # 真跑
+.venv/bin/python tools/auto_rotate.py --status    # 下一个轮到谁
+.venv/bin/python tools/auto_rotate.py --dry-run   # 这次会挑谁 / 用什么轨迹
+.venv/bin/python tools/auto_rotate.py             # 真跑
 ```
 
 轮换名单在 `tools/auto_rotate.py` 的 `DEFAULT_ORDER`，**首次使用前改成自己的学号**。指针与历史存在 `_run/rotation.json`，今天已跑过的账户会自动跳过。
-
----
-
-## 8. 目录结构
-
-```
-CloudSport/
-├── WebUI-Start.bat / WebUI-Start.sh      网页工作台启动器
-├── config.ini.example / accounts.example.json   脱敏配置模板
-└── app/
-    ├── main.py                            CLI 入口 + 会话编排 + dry-run
-    ├── web.py                             本地网页工作台（纯标准库）
-    ├── accounts.py                        账户库与切换
-    ├── yun_http.py                        协议边界：SM2/SM4 信封、每请求 sign/uuid、三形态解码
-    ├── yun_route.py                       轨迹合成：deform 形变引擎 + 任务表构造
-    ├── yun_face.py                        人脸：内容哈希绑定、取景门、窗口状态机
-    ├── web_ui/                            前端资源（index.html / app.js / app.css）
-    ├── scripts/                           环境安装、ADB 抓设备、轨迹融合、人脸标注
-    ├── tools/                             登录、路线生成、历史查询、多账户调度
-    ├── tasks_else/                        当前任务表
-    ├── examples/routes/                   合成轨迹配置
-    ├── tests/                             离线测试
-    ├── models/  image/                    人脸模型、文档图片
-    └── docs/                              使用、架构、UI 规范、历史参考
-```
 
 ---
 
@@ -268,6 +288,10 @@ CloudSport/
 - 来源、参数、指标组成检查区，右侧本地轨迹图；切换轨迹 JSON 自动预览，请求串行合并为最后一次选择
 - 执行命令由预览自动生成且不可编辑，打表锁表、合成锁 cfg
 - 预览失败清空地图并撤销命令
+
+**启动器**
+
+- `WebUI-Start.bat` 改为从 8082 起探测空闲端口（8080 被其他本地服务占用时 Windows 仍允许双绑定，会导致页面跑错）
 
 **验收**
 
@@ -322,9 +346,8 @@ CloudSport/
 ### 离线验证
 
 ```bash
-cd app
-../.venv/bin/python main.py --dry-run -f config.ini --dry-home dry_run_home.json -t tasks_else
-../.venv/bin/python -m pytest tests
+.venv/bin/python main.py --dry-run -f config.ini --dry-home dry_run_home.json -t tasks_else
+.venv/bin/python -m pytest tests
 ```
 
 `--dry-run` 构造全部请求体但不发出，可完整走通 start → 分批 → 状态检查 → 尾批 → finish 的链路。
