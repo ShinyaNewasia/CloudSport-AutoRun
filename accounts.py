@@ -33,13 +33,35 @@ USER_FIELDS = ("token", "device_id", "device_name", "sys_edition", "sys_version"
                "uuid", "android_id", "serial", "brand", "model")
 
 
+def _split_device_name(name):
+    """'Xiaomi(25098PN5AC)' -> ('Xiaomi', '25098PN5AC')；不合真机格式时返回空串。
+
+    真机上报的 deviceName 永远是「品牌(型号)」。账户里没单独记 brand/model 时
+    （早期手工添加的账户就是这样），由 deviceName 反解，避免写配置时把
+    User.brand / User.model 覆盖成空值。
+    """
+    text = (name or "").strip()
+    if "(" not in text or not text.endswith(")"):
+        return "", ""
+    brand, model = text.split("(", 1)
+    brand, model = brand.strip(), model[:-1].strip()
+    if not brand or not model or "(" in brand:
+        return "", ""
+    return brand, model
+
+
 def write_account_conf(c, item):
     """Replace the entire account/device identity, including absent fields."""
     for section in ("Login", "User"):
         if section not in c:
             c.add_section(section)
+    derived_brand, derived_model = _split_device_name(item.get("device_name"))
     for field in USER_FIELDS:
         value = item.get(field) or ""
+        if field == "brand" and not value:
+            value = derived_brand
+        if field == "model" and not value:
+            value = derived_model
         if field == "sys_version":
             value = value or item.get("sys_edition") or ""
         c.set("User", field, str(value).strip())

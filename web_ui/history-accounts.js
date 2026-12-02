@@ -357,8 +357,20 @@
     document.querySelectorAll('[data-batch-setting]').forEach(node=>node.disabled=locked || node.dataset.queueDisabled==='true');
     $('batchConcurrency').disabled=locked || $('batchMode').value==='sequential';
     $('batchShuffle').disabled=locked || ui.selected.size<2;
-    $('batchPreview').disabled=locked || state.configDirty || !ui.selected.size;
-    $('batchStart').disabled=locked || state.configDirty || !ui.plan;
+    const previewGate = locked ? '正在处理其它操作，请稍候。'
+      : !ui.selected.size ? '请先勾选至少一个账户，再生成运行计划。'
+      : state.configDirty ? '配置有未保存修改，请先在「账户与配置」保存配置。' : '';
+    $('batchPreview').disabled=!!previewGate;
+    $('batchPreview').title=previewGate || '按当前选择生成运行计划';
+    const startGate = locked ? '正在处理其它操作，请稍候。'
+      : !ui.plan ? '请先生成运行计划。'
+      : state.configDirty ? '配置有未保存修改，请先保存配置。' : '';
+    $('batchStart').disabled=!!startGate;
+    $('batchStart').title=startGate || '按队列顺序启动';
+    // 按钮为什么点不了必须写出来：以前只是变灰，提示还停在「请重新生成分配计划」，
+    // 用户只会觉得按钮坏了。原因写在按钮下方的独立行里，不与操作消息抢 batchMsg。
+    const gateHost=$('batchGate');
+    if(gateHost) gateHost.textContent=previewGate || startGate || '';
     $('batchStop').disabled=!ui.batch.running || state.actionBusy;
     $('refreshAllAccounts').disabled=locked || !state.accounts.length;
     $('batchRefreshSelected').disabled=locked || !ui.selected.size;

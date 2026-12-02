@@ -63,9 +63,16 @@ class AccountWorkflows:
                 updated[field] = payload[field] if field == "password" else payload[field].strip()
             if any(field in payload and not updated.get(field) for field in ("device_name", "sys_edition")):
                 raise p.PanelError("设备名称和 Android 版本不能为空")
+            # 设备名/系统版本一旦变化就重新归一化：裸品牌名补成真机型号，brand 与 model
+            # 跟着一起改，避免出现 device_name 说 Xiaomi(24129PN74C) 而 brand/model 还停在旧值。
+            if any(updated.get(k) != item.get(k) for k in ("device_name", "sys_edition")):
+                name, brand, model, version = p.normalize_device(
+                    updated.get("device_name"), updated.get("sys_edition"))
+                updated.update(device_name=name, brand=brand, model=model,
+                               sys_edition=version, sys_version=version)
             device_changed = any(updated.get(k) != item.get(k) for k in ("device_name", "sys_edition"))
             if device_changed:
-                updated.update(token="", uuid="", sys_version=updated["sys_edition"])
+                updated.update(token="", uuid="")
             current = p._current_id(cp) == p._account_id(item)
             identity_fields_changed = any(updated.get(k) != item.get(k) for k in ("password", "device_name", "sys_edition"))
             item.update(updated)
@@ -131,7 +138,11 @@ class AccountWorkflows:
                 elif isinstance(exc, p.PanelError):
                     message = str(exc)
                 else:
-                    message = "资料刷新失败，请检查网络和账户配置"
+                    # 带上异常类型和首句原因：只回一句「请检查网络和账户配置」会把
+                    # 「密钥被写坏导致 base64 解码失败」这类确定性错误伪装成网络问题。
+                    detail = str(exc).strip().splitlines()[0][:120] if str(exc).strip() else ""
+                    message = f"资料刷新失败（{type(exc).__name__}"
+                    message += f"：{detail}）" if detail else "）"
                 result = {"id": account_id, "ok": False, "message": message}
             with p.STATE_LOCK:
                 self._refresh["results"].append(result)
@@ -389,6 +400,15 @@ class AccountWorkflows:
         if excess > 0:
             job["_base"] += excess
             job["_log"] = job["_log"][excess:]
+        # 同步落盘到任务目录：日志只留在内存时，主进程一旦崩溃或被关掉，
+        # 失败原因就彻底不可追溯（2026-12-01 批量任务失败后无法定位，正是这个原因）。
+        path = job.get("_log_path")
+        if path:
+            try:
+                with open(path, "a", encoding="utf-8") as handle:
+                    handle.write(line)
+            except OSError:
+                job["_log_path"] = ""
 
     def batch_log(self, job_id, offset=0, batch_id=""):
         p = self.panel
@@ -429,6 +449,7 @@ class AccountWorkflows:
             return
         job.update(_proc=proc, state="running", started_at=time.time(), message="正在运行",
                    _deadline=time.monotonic()+self._batch["_settings"]["timeout"])
+        job["_log_path"] = str(Path(job["_config"]).parent / "run.log")
         self._append(job, "[启动] " + job["username"] + (" · 离线演练" if self._batch["dry_run"] else " · 真实执行") + "\n")
         job["_reader"] = threading.Thread(target=self._pump_job, args=(job,), daemon=True)
         job["_reader"].start()

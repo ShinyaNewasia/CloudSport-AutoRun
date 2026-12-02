@@ -298,6 +298,22 @@ async function action(target,fn) {
   finally { state.actionBusy=false; updateControls(); }
 }
 
+function refreshConfigDirty() {
+  // 以前任何一次 input 事件都直接置脏：点进输入框敲一下再删掉、光标移动后回车，
+  // 都会让预览/执行被"配置有未保存修改"永久挡住，用户根本不知道自己改了什么。
+  // 现在逐个字段和读取时的值比对，改回原值就自动解除。
+  const inputs=[...document.querySelectorAll('input[data-sec][data-key]')];
+  const dirty=inputs.some(node=>node.value!==(node.dataset.initial ?? ''));
+  if (dirty===state.configDirty) return;
+  state.configDirty=dirty;
+  if (dirty) {
+    invalidatePreview('配置有未保存修改。保存后请重新预览。');
+    message('cfgmsg','配置有未保存修改。');
+  } else {
+    message('cfgmsg','已恢复为读取时的配置值，可以继续预览。');
+  }
+  updateControls();
+}
 async function loadConfig() {
   const data=await api('/api/config');
   $('cfg2').replaceChildren(); $('advancedFields').replaceChildren();
@@ -316,9 +332,15 @@ async function loadConfig() {
         const input=el('input','f'); input.id=id; input.dataset.sec=section; input.dataset.key=key;
         input.autocomplete='off'; input.spellcheck=false;
         if (sensitive.has(key.toLowerCase())) input.type='password';
-        if (value==='__MASKED__') { input.dataset.keep='1'; input.placeholder='已隐藏 · 留空保留原值'; }
-        else input.value=value ?? '';
-        input.addEventListener('input',()=>{state.configDirty=true; invalidatePreview('配置有未保存修改。保存后请重新预览。'); message('cfgmsg','配置有未保存修改。');});
+        if (value==='__MASKED__') {
+          input.dataset.keep='1'; input.placeholder='已隐藏 · 留空保留原值';
+          // Chrome 会忽略 autocomplete=off，把已保存的密码填进 password 框。
+          // 密钥字段被填成密码后会一路提交到后端（privatekey 收到「260440」就是这样来的），
+          // 所以这里清空并声明 new-password，让浏览器别碰它。
+          input.value=''; input.autocomplete='new-password';
+        } else input.value=value ?? '';
+        input.dataset.initial=input.value;
+        input.addEventListener('input',()=>{input.dataset.touched='1';refreshConfigDirty();});
         fieldset.append(label,input);
       });
       $(advanced?'advancedFields':'cfg2').append(fieldset);
@@ -335,7 +357,11 @@ async function saveConfig() {
   const body={};
   document.querySelectorAll('input[data-sec][data-key]').forEach(input=>{
     body[input.dataset.sec] ||= {};
-    body[input.dataset.sec][input.dataset.key]=input.dataset.keep && input.value===''?'__KEEP__':input.value;
+    // 遮蔽字段只在「用户真的动过」时才提交框里的值。否则浏览器自动填充进来的
+    // 内容会被当成新值写盘（privatekey 被填成登录密码就是这么发生的）。
+    const isKeep=input.dataset.keep==='1';
+    const touched=input.dataset.touched==='1';
+    body[input.dataset.sec][input.dataset.key]=(isKeep && (!touched || input.value===''))?'__KEEP__':input.value;
   });
   await action('cfgmsg',async()=>{
     await post('/api/config',body);
@@ -424,13 +450,30 @@ async function generatePreview() {
     if (sequence===state.previewSeq) {state.previewBusy=false; updateControls();}
   }
 }
+function updateDeformSummary() {
+  // 合成参数收进折叠区后，收起状态下也要看得出当前取值，否则用户不敢折叠。
+  const host=$('deformTuneSummary'); if (!host) return;
+  const seed=$('deformSeed')?.value || '—';
+  const interval=$('deformInterval')?.value || '—';
+  const min=$('deformMin')?.value, max=$('deformMax')?.value;
+  const range=(min||max)?`${min||'不限'}–${max||'不限'} m`:'里程不限';
+  host.textContent=`${seed} · ${interval}s · ${range}`;
+}
+
 function renderMetrics(data) {
   const host=$('pvinfo'); host.classList.remove('error'); host.replaceChildren();
   if (data.selection) {
     const selection=data.selection, details=el('dl','preview-selection');
-    [['合成配置',selection.config_name],['实际参考路线',selection.source],
-     ['基础种子',selection.seed],['本次路线种子',selection.effective_seed],
-     ['几何模式',selection.geometry_mode],['采样间隔',selection.sample_seconds+' 秒']].forEach(([label,value])=>{
+    const rows=[['合成配置',selection.config_name],['实际参考路线',selection.source]];
+    // 基础种子与本次种子相同是常态，列两行只是重复；不一致时才分开显示。
+    if (String(selection.seed ?? '') === String(selection.effective_seed ?? '')) {
+      rows.push(['种子',selection.seed]);
+    } else {
+      rows.push(['基础种子',selection.seed],['本次路线种子',selection.effective_seed]);
+    }
+    if (selection.geometry_mode && !['deform','source','auto'].includes(selection.geometry_mode)) rows.push(['几何模式',selection.geometry_mode]);
+    rows.push(['采样间隔',selection.sample_seconds+' 秒']);
+    rows.forEach(([label,value])=>{
       const field=el('div');field.append(el('dt','',label),el('dd','',String(value ?? '—')));details.append(field);
     });
     host.append(details);
@@ -617,9 +660,9 @@ async function boot() {
   });
   $('scheme').addEventListener('change',()=>{schemeUI();invalidatePreview();preview();});
   $('campus').addEventListener('change',()=>{fillTasks();invalidatePreview();preview();});
-  ['task','routeConfig','configSeed','srcSel','deformSeed','deformInterval','deformMin','deformMax'].forEach(id=>$(id).addEventListener('input',()=>invalidatePreview()));
+  ['task','routeConfig','configSeed','srcSel','deformSeed','deformInterval','deformMin','deformMax'].forEach(id=>$(id).addEventListener('input',()=>{updateDeformSummary();invalidatePreview();}));
   ['task','routeConfig','srcSel'].forEach(id=>$(id).addEventListener('change',()=>{invalidatePreview();preview();}));
-  $('randomSeed').addEventListener('click',()=>{const values=new Uint32Array(1);crypto.getRandomValues(values);$('deformSeed').value=values[0];invalidatePreview();});
+  $('randomSeed').addEventListener('click',()=>{const values=new Uint32Array(1);crypto.getRandomValues(values);$('deformSeed').value=values[0];updateDeformSummary();invalidatePreview();});
   $('previewButton').addEventListener('click',preview);
   $('dryRun').addEventListener('change',renderCommand);
   $('runButton').addEventListener('click',runMain);
@@ -630,6 +673,7 @@ async function boot() {
   $('zoomIn').addEventListener('click',()=>adjustZoom(1));
   $('zoomOut').addEventListener('click',()=>adjustZoom(-1));
   $('fitMap').addEventListener('click',()=>{state.zoom=1;drawMap();});
+  updateDeformSummary();
   window.addEventListener('beforeunload',event=>{if(state.configDirty){event.preventDefault();event.returnValue='';}});
   window.cloudsportRefresh.register('runtime',pollOnce);window.cloudsportRefresh.start();
 }

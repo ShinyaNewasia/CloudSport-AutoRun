@@ -202,10 +202,15 @@
             </span>
             <span id="pickDeform" hidden>
               <span class="mini-field source flex min-w-0 flex-col gap-2"><label for="srcSel">参考底图 JSON</label><select id="srcSel"></select></span>
-              <span class="mini-field tiny flex min-w-0 flex-col gap-2"><label for="deformSeed">随机种子</label><span class="seed-field flex min-w-0 items-center gap-1"><input id="deformSeed" class="f" type="number" step="1" value="31337"><button type="button" id="randomSeed" class="seed-button" title="生成新随机种子" aria-label="生成新随机种子">↻</button></span></span>
-              <span class="mini-field tiny flex min-w-0 flex-col gap-2"><label for="deformInterval">采样间隔 / s</label><input id="deformInterval" type="number" min="1" step="1" class="f" value="2"></span>
-              <span class="mini-field tiny flex min-w-0 flex-col gap-2"><label for="deformMin">最短 / m</label><input id="deformMin" type="number" min="0" step="any" class="f" placeholder="不限"></span>
-              <span class="mini-field tiny flex min-w-0 flex-col gap-2"><label for="deformMax">最长 / m</label><input id="deformMax" type="number" min="0" step="any" class="f" placeholder="不限"></span>
+              <details id="deformTune" style="grid-column:1/-1">
+                <summary style="cursor:pointer;font-size:.8125rem;font-weight:500">合成参数（可选）<span id="deformTuneSummary" style="margin-left:.5rem;font-weight:400;opacity:.65;font-size:.75rem"></span></summary>
+                <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin-top:.75rem">
+                  <span class="mini-field tiny flex min-w-0 flex-col gap-2"><label for="deformSeed">随机种子</label><span class="seed-field flex min-w-0 items-center gap-1"><input id="deformSeed" class="f" type="number" step="1" value="31337"><button type="button" id="randomSeed" class="seed-button" title="生成新随机种子" aria-label="生成新随机种子">↻</button></span></span>
+                  <span class="mini-field tiny flex min-w-0 flex-col gap-2"><label for="deformInterval">采样间隔 / s</label><input id="deformInterval" type="number" min="1" step="1" class="f" value="2"></span>
+                  <span class="mini-field tiny flex min-w-0 flex-col gap-2"><label for="deformMin">最短 / m</label><input id="deformMin" type="number" min="0" step="any" class="f" placeholder="不限"></span>
+                  <span class="mini-field tiny flex min-w-0 flex-col gap-2"><label for="deformMax">最长 / m</label><input id="deformMax" type="number" min="0" step="any" class="f" placeholder="不限"></span>
+                </div>
+              </details>
             </span>
             <button class="btn preview-button w-full" id="previewButton"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h4l3-7 4 14 3-7h2"/></svg>刷新预览</button>
           </div>
@@ -313,7 +318,7 @@
               </details>
               <div class="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4 dark:border-slate-800"><p class="text-xs text-slate-500 dark:text-slate-400">按以下顺序启动，可上下调整或打乱。</p><button type="button" id="batchShuffle" class="btn gray compact" data-batch-setting>打乱队列</button></div>
               <ol id="batchQueue" class="mt-3 grid min-w-0 gap-2" aria-label="账户执行顺序"></ol>
-              <div class="workflow-toolbar"><button type="button" id="batchPreview" class="btn gray">生成运行计划</button><button type="button" id="batchStart" class="btn" disabled>启动队列</button><button type="button" id="batchStop" class="btn btn-danger" disabled>停止队列</button></div>
+              <div class="workflow-toolbar"><button type="button" id="batchPreview" class="btn gray">生成运行计划</button><button type="button" id="batchStart" class="btn" disabled>启动队列</button><button type="button" id="batchStop" class="btn btn-danger" disabled>停止队列</button><span id="batchGate" class="note" style="flex-basis:100%;margin-top:.25rem"></span></div>
               <p id="batchMsg" class="status-message" role="status" aria-live="polite">选择账户后生成运行计划。</p>
             </div>
             <div class="surface workflow-surface"><div class="section-header"><h2 class="section-heading">分配计划与执行状态</h2><span id="batchState" class="state-pill" data-state="idle">尚未运行</span></div><p id="batchSummary" class="note"></p><div id="batchJobs" class="batch-jobs"><p class="empty-state">尚未生成任务计划。</p></div></div>

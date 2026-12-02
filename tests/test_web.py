@@ -105,7 +105,10 @@ def test_add_account_has_own_identity_and_never_inherits_session(panel):
     result = W.add_account({"username": "charlie", "password": "new-password", "device_name": "NewPhone"})
     saved = W._load_store()
     item = saved["accounts"][-1]
-    assert item["device_id"].isdigit() and len(item["device_id"]) == 16
+    device_id = item["device_id"]
+    # 设备号按真机形态生成：64 位小写十六进制，且不与同表其它账户重复。
+    assert len(device_id) == 64 and all(c in "0123456789abcdef" for c in device_id), device_id
+    assert device_id not in (panel["first"]["device_id"], panel["second"]["device_id"])
     assert item["android_id"] != panel["first"]["android_id"]
     assert item["token"] == item["uuid"] == ""
     assert item["device_name"] == "NewPhone" and item["sys_version"] == "14"

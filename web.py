@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import argparse
+import base64
 import configparser
 import contextlib
 import copy
@@ -9,6 +10,7 @@ import secrets
 import tempfile
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -34,6 +36,19 @@ MASK = "__MASKED__"          # 返回前端的敏感值占位
 KEEP = "__KEEP__"            # 前端未改动敏感值的回传哨兵
 SENSITIVE_KEYS = {"password", "token", "cipherkey", "cipherkeyencrypted",
                   "privatekey", "md5key", "map_key", "sign"}
+
+# [Yun] 段里这几项是服务端下发的密钥材料，必须是合法 base64。2026-12-01 就出现过
+# 把密码「260440」填进 privatekey 的情况：长度 6、无法 base64 解码，于是每个账户
+# 请求都在本地 0.0 秒抛 "Incorrect padding"，批量任务全灭却看不出原因。写入前拦掉。
+KEY_MATERIAL_FIELDS = {"publickey", "privatekey", "cipherkey", "cipherkeyencrypted"}
+
+
+def _looks_like_key_material(value):
+    """能 base64 解码且解出来至少 8 字节，才当作密钥材料。"""
+    try:
+        return len(base64.b64decode(str(value), validate=True)) >= 8
+    except Exception:  # noqa: BLE001 - 任何解码异常都等价于「不是密钥」
+        return False
 ACC_FILE = os.path.join(BASE_DIR, "accounts.json")
 
 # 面板自产的"发送素材"：work_dir 已被 .gitignore 忽略，不污染仓库。
@@ -60,11 +75,15 @@ class PanelError(ValueError):
 def list_campuses():
     out = {}
     for d in sorted(os.listdir(BASE_DIR)):
-        if d.startswith("tasks_") and os.path.isdir(os.path.join(BASE_DIR, d)):
-            files = sorted(f for f in os.listdir(os.path.join(BASE_DIR, d))
-                           if f.endswith(".json"))
-            if files:
-                out[d] = files
+        # 备份目录（tasks_*_backup）只是本地留档，不该出现在「校区目录」下拉里
+        if not d.startswith("tasks_") or d.endswith("_backup"):
+            continue
+        if not os.path.isdir(os.path.join(BASE_DIR, d)):
+            continue
+        files = sorted(f for f in os.listdir(os.path.join(BASE_DIR, d))
+                       if f.endswith(".json"))
+        if files:
+            out[d] = files
     return out
 
 
@@ -383,6 +402,82 @@ def _save_store(store):
     _atomic_text(ACC_FILE, lambda f: json.dump(store, f, ensure_ascii=False, indent=2))
 
 
+# ---------------------------------------------------------------- 设备档案归一化
+#
+# 真机上报的 deviceName 一定是「品牌(型号)」，例如 Xiaomi(25098PN5AC)。
+# 以前这里只把前端传来的字符串原样落盘，于是「Xiaomi」这种裸品牌名也能存进去，
+# 本地设备栏看起来一眼是脚本造的，brand/model 也永远为空。下面统一在这一个地方
+# 归一化：合法型号原样保留，裸品牌名补成池内的真实机型，非法写法直接报错。
+
+DEVICE_MODELS = {
+    "Xiaomi": [("24129PN74C", "15"), ("25098PN5AC", "16"), ("23127PN0CC", "14"),
+               ("23113RKC6C", "14"), ("2304FPN6DC", "13")],
+    "Redmi": [("2312DRA50C", "14"), ("24117RK2CC", "15"), ("23049RAD8C", "13")],
+    "OPPO": [("PKJ110", "16"), ("PKB110", "15"), ("PJH110", "14"), ("PCGM00", "11")],
+    "OnePlus": [("PLZ110", "16"), ("PJD110", "14")],
+    "vivo": [("V2405A", "15"), ("V2309A", "14"), ("V2234A", "13")],
+    "iQOO": [("V2329A", "14"), ("V2337A", "14")],
+    "HONOR": [("BVL-AN00", "14"), ("PGT-AN00", "14")],
+    "Samsung": [("SM-S9210", "14"), ("SM-S9280", "14")],
+}
+DEVICE_NAME_RE = re.compile(r"^([A-Za-z][A-Za-z0-9 ._-]{0,19})\((.{1,40})\)$")
+BARE_BRAND_RE = re.compile(r"^[A-Za-z][A-Za-z0-9 ._-]{0,19}$")
+ANDROID_VERSION_RE = re.compile(r"^(?:[89]|1[0-9]|2[0-5])$")
+DEFAULT_ANDROID = "14"
+
+
+def normalize_device(device_name, sys_edition=None):
+    """把设备名归一化成真机形态，返回 (device_name, brand, model, sys_edition)。
+
+    - 空 -> 随机取一台池内机型
+    - "Xiaomi(25098PN5AC)" -> 原样保留，抽出 brand/model
+    - "Xiaomi" -> 补成池内该品牌的真实型号
+    - 其它纯英文写法（手工录的少见机型，如 "NewPhone"）-> 原样保留，brand 取它本身
+    - 明显不合格式（含中文等）-> PanelError
+    """
+    raw = "" if device_name is None else str(device_name).strip()
+    version = "" if sys_edition is None else str(sys_edition).strip()
+
+    if not raw:
+        brand = secrets.choice(sorted(DEVICE_MODELS))
+        model, factory = secrets.choice(DEVICE_MODELS[brand])
+    else:
+        matched = DEVICE_NAME_RE.match(raw)
+        if matched:
+            brand, model = matched.group(1).strip(), matched.group(2).strip()
+            factory = ""
+        elif BARE_BRAND_RE.match(raw):
+            pool = DEVICE_MODELS.get(raw) or DEVICE_MODELS.get(raw.capitalize())
+            if pool:
+                brand = raw
+                model, factory = secrets.choice(pool)
+            else:
+                # 不在内置机型表里的写法原样保留：手工录的真机型号不该被拒。
+                brand, model, factory = raw, "", ""
+        else:
+            raise PanelError(
+                "设备名称请填「品牌(型号)」，例如 Xiaomi(25098PN5AC)；"
+                f"只填品牌时支持：{'、'.join(sorted(DEVICE_MODELS))}")
+
+    if version:
+        if not ANDROID_VERSION_RE.match(version):
+            raise PanelError("Android 版本请填 8~25 的整数，例如 14")
+    else:
+        version = factory or DEFAULT_ANDROID
+
+    return f"{brand}({model})" if model else brand, brand, model, version
+
+
+def new_device_id(store):
+    """64 位十六进制设备号，与真机抓取格式一致，并保证不与已有账户重复。"""
+    used = {str(a.get("device_id") or "") for a in store.get("accounts", [])}
+    for _ in range(64):
+        candidate = secrets.token_hex(32)
+        if candidate not in used:
+            return candidate
+    raise PanelError("设备 ID 生成失败，请重试")
+
+
 def _account_id(item):
     identity = item.get("username", "") + "\0" + (item.get("device_id") or "")
     return hashlib.sha256(identity.encode()).hexdigest()[:24]
@@ -433,13 +528,14 @@ def add_account(payload):
         store = _load_store()
         if any(a.get("username") == username for a in store["accounts"]):
             raise PanelError("该学号已在账户列表中", 409)
+        device_name, brand, model, sys_edition = normalize_device(
+            payload.get("device_name"), payload.get("sys_edition"))
         item = {"username": username, "name": str(payload.get("name") or "").strip(),
                 "password": str(payload.get("password") or ""), "token": "", "uuid": "",
-                "device_id": str(secrets.randbelow(9 * 10**15) + 10**15),
-                "device_name": str(payload.get("device_name") or "Xiaomi").strip(),
-                "sys_edition": str(payload.get("sys_edition") or "14").strip(),
+                "device_id": new_device_id(store),
+                "device_name": device_name, "brand": brand, "model": model,
+                "sys_edition": sys_edition, "sys_version": sys_edition,
                 "android_id": secrets.token_hex(8), "serial": "", "last_used": ""}
-        item["sys_version"] = item["sys_edition"]
         store["accounts"].append(item)
         _save_store(store)
         return {"ok": True, "id": _account_id(item)}
@@ -453,7 +549,11 @@ def _sync_matching_account(store, cp):
             for key in account_store.USER_FIELDS:
                 if cp.has_option("User", key):
                     item[key] = cp.get("User", key)
-            item["password"] = cp.get("Login", "password", fallback="")
+            # 密码只在配置里确有值时才回写：config.ini 里 [Login] 为空（模板复制、
+            # 手改过的旧配置）不该把账户里已存的密码抹掉。
+            password_from_conf = cp.get("Login", "password", fallback="")
+            if password_from_conf:
+                item["password"] = password_from_conf
             break
 
 
@@ -501,6 +601,8 @@ def save_config(payload):
         old_device = cp.get("User", "device_id", fallback="")
         old_token = cp.get("User", "token", fallback="")
         old_uuid = cp.get("User", "uuid", fallback="")
+        old_device_name = cp.get("User", "device_name", fallback="")
+        old_sys_edition = cp.get("User", "sys_edition", fallback="")
         if not isinstance(payload, dict) or any(not isinstance(kv, dict) for kv in payload.values()):
             raise PanelError("配置必须按分组提交")
         for sec, kv in payload.items():
@@ -513,12 +615,33 @@ def save_config(payload):
                     continue
                 if not isinstance(value, (str, int, float, bool, type(None))):
                     raise PanelError("配置字段必须是文本或数字")
+                if (sec == "Yun" and key.lower() in KEY_MATERIAL_FIELDS
+                        and str(value).strip() and not _looks_like_key_material(value)):
+                    raise PanelError(
+                        f"{key} 不是有效的密钥材料（需要 base64），已拒绝写入；"
+                        "换学校时请粘贴服务端下发的完整密钥")
                 cp.set(sec, key, "" if value is None else str(value))
+        user_payload = payload.get("User") or {}
+        if "device_name" in user_payload or "sys_edition" in user_payload:
+            # 在「本地运行设置」里手改设备名同样要落成真机形态：裸品牌名补型号，
+            # brand/model 跟着改。否则 config 与 accounts.json 会各说各话，随后
+            # _sync_matching_account 还会把「只有 device_name、没有 brand/model」
+            # 的半套身份抄回账户。
+            name, brand, model, version = normalize_device(
+                cp.get("User", "device_name", fallback=""),
+                cp.get("User", "sys_edition", fallback=""))
+            cp.set("User", "device_name", name)
+            cp.set("User", "brand", brand)
+            cp.set("User", "model", model)
+            cp.set("User", "sys_edition", version)
+            cp.set("User", "sys_version", version)
+        device_profile_changed = (cp.get("User", "device_name", fallback="") != old_device_name
+                                  or cp.get("User", "sys_edition", fallback="") != old_sys_edition)
         username_changed = cp.get("Login", "username", fallback="") != old_user
         identity_changed = username_changed or cp.get("User", "device_id", fallback="") != old_device
-        if identity_changed:
+        if identity_changed or device_profile_changed:
             # Editing an identity is not a login. Never carry the previous user's
-            # credentials across a manual username/device change.
+            # credentials across a manual username/device/OS change.
             if cp.get("User", "token", fallback="") == old_token:
                 cp.set("User", "token", "")
             if cp.get("User", "uuid", fallback="") == old_uuid:

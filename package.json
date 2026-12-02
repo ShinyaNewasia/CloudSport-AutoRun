@@ -1,6 +1,6 @@
 {
   "name": "cloudsport-webui",
-  "version": "1.0.0",
+  "version": "1.1.4",
   "private": true,
   "license": "GPL-3.0-or-later",
   "description": "Local Tailwind build for the CloudSport WebUI",
