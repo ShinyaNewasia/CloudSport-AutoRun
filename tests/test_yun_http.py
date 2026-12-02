@@ -151,8 +151,8 @@ def test_decode_response_errors_are_typed():
     ("http://h:8080/", "/run/x", "http://h:8080/run/x"),
     ("http://h:8080", "run/x", "http://h:8080/run/x"),
     ("https://a/api", "/api/app/schoolList", "https://a/api/app/schoolList"),
-    ("https://a", "/login/appLoginHGD", "https://a/login/appLoginHGD"),
-    ("http://h:8080/", "login/appLoginHGD", "http://h:8080/login/appLoginHGD"),
+    ("https://a", "/login/appLogin", "https://a/login/appLogin"),
+    ("http://h:8080/", "login/appLogin", "http://h:8080/login/appLogin"),
 ])
 def test_join_url(base, router, want):
     assert yh.join_url(base, router) == want
@@ -239,7 +239,7 @@ def test_fixed_envelope_uses_precomputed_cipherkey():
     fake = _fake(fixed_pair=(CIPHERKEY_ENCRYPTED, SM4_KEY_B64))
     profile = _profile(cipherkey=SM4_KEY_B64, cipherkey_encrypted=CIPHERKEY_ENCRYPTED)
     client = yh.YunClient(profile, base_url="http://school.invalid:8080", transport=fake)
-    obj = client.post_json("/login/appLoginHGD", '{"a":1}', fixed_envelope=True)
+    obj = client.post_json("/login/appLogin", '{"a":1}', fixed_envelope=True)
     assert obj["code"] == 200
     assert fake.calls[0]["envelope"]["cipherKey"] == CIPHERKEY_ENCRYPTED
 
